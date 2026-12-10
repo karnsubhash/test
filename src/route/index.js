@@ -8,6 +8,7 @@ import APFC_NOTES from "./APFC_NOTES";
 import APFC_ENGLISH from "./APFC_ENGLISH/intex";
 import RootFlashcards from "./RootWords";
 import Pestel from "./PESTEL";
+import UppscAnswerChecker from "./UPPSC_ANSWER_CHECKER";
 // import CSE_PYQ from "./CSE_PYQ/TestSeries";
 
 const navStyle = {
@@ -41,6 +42,8 @@ const Index = () => {
         return <RootFlashcards />;
       case "PESTEL":
         return <Pestel />;
+      case "UPPSC_ANSWER_CHECKER":
+        return <UppscAnswerChecker />;
       // case "CSE_PYQ":
       //   return <CSE_PYQ />;
       default:
@@ -98,6 +101,18 @@ const Index = () => {
           onClick={() => setSelectedMenu("PESTEL")}
         >
           PESTEL
+        </div>
+        <div
+          style={{
+            ...navStyle,
+            backgroundColor:
+              selectedMenu === "UPPSC_ANSWER_CHECKER"
+                ? "lightSkyBlue"
+                : "darkOrange",
+          }}
+          onClick={() => setSelectedMenu("UPPSC_ANSWER_CHECKER")}
+        >
+          UPPSC Answer Checker
         </div>
         {/* <div
           style={{
