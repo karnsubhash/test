@@ -192,6 +192,17 @@ export const COACHING_KEYS = [
       "CCDBADABDCBCBCBBCCDAADBDADDDDBDDBBAAAAAADCCCBADBBCBACBCCCCCDABBBABCDCAABDBDDADBBCAADDADDAABDBBBAACADBCBBAABCBCDCACBCDCADDBDBABBCAACAABDBBBACDDCADABABB",
   },
   {
+    id: "iaspcsfactory",
+    name: "IAS PCS Factory",
+    source: "https://t.me/iaspcsfactory",
+    // From their "Final Answer Key UPPSC 2026" PDF. Q73 is given as "(b/d)": see overrides.
+    answers:
+      "CCDBADABDC BCBCBBCCDA ADBDADDDDB DDBBAAAAAA DCCCBADBAC " +
+      "BACBCCCCCD ABBBABCDCA AB-BDDADBB CAADDADDAA BDBBBAACAD " +
+      "BCBBAABCBC DCACBCDCAD DBDBABBCAA CAABDBBBAC DDCADABABB",
+    overrides: { 73: "BD" },
+  },
+  {
     id: "studyiq",
     name: "StudyIQ",
     source: "https://www.studyiq.com/articles/uppcs-answer-key-2026/",
@@ -224,5 +235,9 @@ export const GS1_2026 = {
     q: QUESTION_TEXT[n]?.q || "",
     o: QUESTION_TEXT[n]?.o || [],
   })),
-  keys: COACHING_KEYS.map((c) => ({ ...c, answers: normaliseKey(c.answers) })),
+  // `overrides` sets single questions after parsing, e.g. { 73: "BD" } for an either-or answer.
+  keys: COACHING_KEYS.map((c) => ({
+    ...c,
+    answers: { ...normaliseKey(c.answers), ...(c.overrides || {}) },
+  })),
 };

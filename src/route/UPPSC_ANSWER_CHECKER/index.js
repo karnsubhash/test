@@ -5,7 +5,8 @@ import { GS1_2026 } from "./gs1_2026";
  * UPPSC Answer Checker — attempt a Prelims paper in a table:
  * questions on the left, options A–D on the right.
  *
- * The user can submit only once; answers are then locked. The result is shown
+ * After submitting, answers are locked; "Edit answers" unlocks them (Save updates the
+ * result, Cancel restores the submitted answers). The result is shown
  * coaching-wise (one score per coaching answer key: Drishti IAS, StudyIQ, …),
  * and each question shows what every coaching's key says.
  * Answers and the submitted state are kept in localStorage.
@@ -76,13 +77,17 @@ const UppscAnswerChecker = () => {
   const [submittedAt, setSubmittedAt] = useState(saved.submittedAt || null);
   const [compareId, setCompareId] = useState(paper.keys[0].id);
   const [filter, setFilter] = useState("all");
+  // While editing after a submit, `backup` holds the submitted answers so Cancel can restore them.
+  const [editing, setEditing] = useState(saved.editing || false);
+  const [backup, setBackup] = useState(saved.backup || null);
   const submitted = Boolean(submittedAt);
+  const showResult = submitted && !editing;
 
   useEffect(() => {
     const all = loadState();
-    all[paperId] = { answers, submittedAt };
+    all[paperId] = { answers, submittedAt, editing, backup };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
-  }, [paperId, answers, submittedAt]);
+  }, [paperId, answers, submittedAt, editing, backup]);
 
   const total = paper.questions.length;
   const marksPerQ = paper.totalMarks / total;
@@ -130,7 +135,7 @@ const UppscAnswerChecker = () => {
   }, [paper, availableKeys]);
 
   const select = (n, opt) => {
-    if (submitted) return;
+    if (showResult) return;
     setAnswers((a) => ({ ...a, [n]: a[n] === opt ? "" : opt }));
   };
 
@@ -138,7 +143,7 @@ const UppscAnswerChecker = () => {
     const left = total - answeredCount;
     const msg =
       (left ? `${left} question(s) are unattempted.\n` : "") +
-      "You can submit only once. Your answers will be locked after submitting. Submit now?";
+      "Your answers will be locked after submitting (you can still use Edit answers later). Submit now?";
     if (window.confirm(msg)) {
       setSubmittedAt(new Date().toLocaleString());
       setFilter("all");
@@ -146,8 +151,31 @@ const UppscAnswerChecker = () => {
     }
   };
 
+  const isEdited = (n) => editing && (backup?.[n] || "") !== (answers[n] || "");
+  const editedCount = editing ? paper.questions.filter(({ n }) => isEdited(n)).length : 0;
+
+  const startEdit = () => {
+    setBackup(answers);
+    setEditing(true);
+  };
+
+  const saveEdit = () => {
+    if (!window.confirm(`${editedCount} answer(s) changed. Save and update the results?`)) return;
+    setEditing(false);
+    setBackup(null);
+    setSubmittedAt(new Date().toLocaleString());
+    setFilter("all");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const cancelEdit = () => {
+    setAnswers(backup || {});
+    setEditing(false);
+    setBackup(null);
+  };
+
   const rows = paper.questions.filter(({ n }) => {
-    if (!submitted || filter === "all") return true;
+    if (!showResult || filter === "all") return true;
     if (filter === "differ") return differs.has(n);
     return compare.status[n] === filter;
   });
@@ -155,7 +183,7 @@ const UppscAnswerChecker = () => {
   const optionCell = (q, opt, idx) => {
     const mine = answers[q.n] === opt;
     const key = compare.answers[q.n] || "";
-    const isKey = submitted && key !== "X" && key.includes(opt);
+    const isKey = showResult && key !== "X" && key.includes(opt);
     let bg = "#fff",
       color = "#333",
       border = "#bbb";
@@ -164,7 +192,7 @@ const UppscAnswerChecker = () => {
       color = "#fff";
       border = COLORS.selected;
     }
-    if (submitted) {
+    if (showResult) {
       if (isKey) {
         bg = COLORS.correct;
         color = "#fff";
@@ -179,7 +207,7 @@ const UppscAnswerChecker = () => {
       <td key={opt} style={{ ...td, textAlign: "center", width: q.o.length ? 150 : 56 }}>
         <button
           onClick={() => select(q.n, opt)}
-          disabled={submitted}
+          disabled={showResult}
           title={isKey ? `Answer as per ${compare.name}` : mine ? "Your answer" : `Option ${opt}`}
           style={{
             minWidth: 34,
@@ -189,10 +217,10 @@ const UppscAnswerChecker = () => {
             background: bg,
             color,
             fontWeight: 700,
-            cursor: submitted ? "default" : "pointer",
+            cursor: showResult ? "default" : "pointer",
             padding: q.o.length ? "4px 8px" : 0,
             fontSize: 13,
-            outline: submitted && mine ? `3px solid ${COLORS.selected}` : "none",
+            outline: showResult && mine ? `3px solid ${COLORS.selected}` : "none",
             outlineOffset: 2,
           }}
         >
@@ -235,12 +263,19 @@ const UppscAnswerChecker = () => {
 
       {!submitted && (
         <div style={{ ...card, background: "#fffbeb", borderColor: "#fcd34d", fontSize: 14 }}>
-          You can submit <b>only once</b>. After you submit, your answers are locked and your marks are shown according to
-          each coaching's answer key.
+          After you submit, your answers are locked and your marks are shown according to each coaching's answer key.
+          Use <b>Edit answers</b> afterwards if you need to correct a selection.
         </div>
       )}
 
-      {submitted && (
+      {editing && (
+        <div style={{ ...card, background: "#eff6ff", borderColor: "#93c5fd", fontSize: 14 }}>
+          <b>Editing answers.</b> Change your selections, then click <b>Save changes</b> to update the results, or{" "}
+          <b>Cancel</b> to keep your submitted answers. Changed questions are marked with a yellow edge.
+        </div>
+      )}
+
+      {showResult && (
         <div style={card}>
           <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>
             Result by coaching <span style={{ fontWeight: 400, fontSize: 13, color: "#666" }}>· submitted {submittedAt}</span>
@@ -355,7 +390,7 @@ const UppscAnswerChecker = () => {
                   {o}
                 </th>
               ))}
-              {submitted &&
+              {showResult &&
                 availableKeys.map((k) => (
                   <th key={k.id} style={{ ...th, background: "#374151", fontSize: 12 }}>
                     {k.name}
@@ -365,7 +400,7 @@ const UppscAnswerChecker = () => {
           </thead>
           <tbody>
             {rows.map((q) => {
-              const s = submitted ? compare.status[q.n] : null;
+              const s = showResult ? compare.status[q.n] : null;
               return (
                 <tr key={q.n} style={{ background: (s && ROW_BG[s]) || "#fff" }}>
                   <td
@@ -374,20 +409,21 @@ const UppscAnswerChecker = () => {
                       textAlign: "center",
                       fontWeight: 700,
                       borderLeft: `4px solid ${
-                        s ? COLORS[s] : answers[q.n] ? COLORS.selected : "transparent"
+                        s ? COLORS[s] : isEdited(q.n) ? "#facc15" : answers[q.n] ? COLORS.selected : "transparent"
                       }`,
+                      background: isEdited(q.n) ? "#fef9c3" : undefined,
                     }}
                   >
                     {q.n}
                   </td>
                   <td style={{ ...td, whiteSpace: "pre-line" }}>
                     {q.q || q.topic}
-                    {submitted && differs.has(q.n) && (
+                    {showResult && differs.has(q.n) && (
                       <div style={{ fontSize: 12, color: COLORS.differ }}>Coaching keys differ</div>
                     )}
                   </td>
                   {OPTIONS.map((o, i) => optionCell(q, o, i))}
-                  {submitted && availableKeys.map((k) => keyCell(k, q.n))}
+                  {showResult && availableKeys.map((k) => keyCell(k, q.n))}
                 </tr>
               );
             })}
@@ -419,8 +455,24 @@ const UppscAnswerChecker = () => {
       >
         <div style={{ fontSize: 14 }}>
           Answered <b>{answeredCount}</b> / {total}
-          {submitted && <span style={{ marginLeft: 10, color: COLORS.correct }}>Submitted — answers locked</span>}
+          {showResult && <span style={{ marginLeft: 10, color: COLORS.correct }}>Submitted — answers locked</span>}
+          {editing && <span style={{ marginLeft: 10, color: COLORS.selected }}>Editing — {editedCount} changed</span>}
         </div>
+        {showResult && (
+          <button style={btn} onClick={startEdit}>
+            Edit answers
+          </button>
+        )}
+        {editing && (
+          <div style={{ display: "flex", gap: 8 }}>
+            <button style={btn} onClick={cancelEdit}>
+              Cancel
+            </button>
+            <button style={primaryBtn} onClick={saveEdit}>
+              Save changes
+            </button>
+          </div>
+        )}
         {!submitted && (
           <div style={{ display: "flex", gap: 8 }}>
             <button style={btn} onClick={() => window.confirm("Clear all selections?") && setAnswers({})}>
