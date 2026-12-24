@@ -91,10 +91,11 @@ const Index = () => {
           width: "100%",
           backgroundColor: "#fff",
           boxShadow: "0 1px 4px rgba(0,0,0,0.12)",
-          overflowX: "auto",
-          whiteSpace: "nowrap",
+          display: "flex",
+          alignItems: "center",
         }}
       >
+        <div style={{ flex: 1, minWidth: 0, overflowX: "auto", whiteSpace: "nowrap" }}>
         <div
           style={{
             display: "flex",
@@ -217,6 +218,26 @@ const Index = () => {
           CSE PYQ
         </div> */}
         </div>
+        </div>
+        <button
+          onClick={() => window.location.reload()}
+          title="Reload page"
+          aria-label="Reload page"
+          style={{
+            flex: "0 0 auto",
+            margin: "0 8px",
+            width: 36,
+            height: 36,
+            fontSize: 20,
+            lineHeight: 1,
+            border: "1px solid #ddd",
+            borderRadius: 8,
+            background: "#fff",
+            cursor: "pointer",
+          }}
+        >
+          ⟳
+        </button>
       </div>
       {getItem()}
 

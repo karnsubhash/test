@@ -11,7 +11,9 @@ import TEST from "./testData";
  * Storage (localStorage):
  *   HISTORY_KEY  { attemptsStarted, records: [ { attemptNo, startedAt, submittedAt,
  *                  autoSubmitted, answers, times } ] }
- *                The UI only ever appends to this — there is deliberately no reset
+ *                There is no reset. A single attempt can be deleted only after typing
+ *                today's date (DDMMYYYY, browser local time) in a confirmation modal;
+ *                `deleted` counts those, and the attempt counter never goes down.
  *                or delete control. Starting a test counts as an attempt even if it
  *                is never submitted.
  *   CURRENT_KEY  the in-progress attempt { attemptNo, startedAt, answers, times }
@@ -35,6 +37,7 @@ const read = (key) => {
 
 const loadHistory = () => {
   const h = read(HISTORY_KEY) || { attemptsStarted: 0, records: [] };
+  h.deleted = h.deleted || 0;
   // One-time migration from the earlier single-attempt version.
   const legacy = read(LEGACY_KEY);
   if (legacy && legacy.startedAt) {
@@ -74,6 +77,12 @@ const fmtDate = (ms) =>
     hour: "2-digit",
     minute: "2-digit",
   });
+
+/** Today's date in the browser's local time zone as DDMMYYYY. */
+const todayDDMMYYYY = () => {
+  const d = new Date();
+  return `${String(d.getDate()).padStart(2, "0")}${String(d.getMonth() + 1).padStart(2, "0")}${d.getFullYear()}`;
+};
 
 const multiline = (text) =>
   String(text)
@@ -129,6 +138,7 @@ export default function BpscTest() {
   const [qIndex, setQIndex] = useState(1);
   const [now, setNow] = useState(Date.now());
   const [viewing, setViewing] = useState(null); // attemptNo whose analysis is open
+  const [deleting, setDeleting] = useState(null); // attemptNo awaiting delete confirmation
   const lastSwitch = useRef(Date.now());
   const touchStart = useRef(null); // { x, y, t } for swipe navigation
   const [drawerOpen, setDrawerOpen] = useState(false); // mobile question drawer
@@ -385,17 +395,39 @@ export default function BpscTest() {
     );
   }
 
+  const deleteAttempt = (attemptNo) => {
+    setHistory((h) => ({
+      ...h,
+      deleted: (h.deleted || 0) + 1,
+      records: h.records.filter((r) => r.attemptNo !== attemptNo),
+    }));
+    if (viewing === attemptNo) setViewing(null);
+    setDeleting(null);
+  };
+
+  const deleteModal = deleting != null && (
+    <DeleteModal
+      attemptNo={deleting}
+      onCancel={() => setDeleting(null)}
+      onConfirm={() => deleteAttempt(deleting)}
+    />
+  );
+
   /* ═══════════════ Analysis of one attempt ═══════════════ */
   if (viewing != null) {
     const idx = graded.findIndex((g) => g.rec.attemptNo === viewing);
     if (idx !== -1) {
       return (
-        <Analysis
-          graded={graded}
-          idx={idx}
-          onBack={() => setViewing(null)}
-          onNew={startAttempt}
-        />
+        <>
+          <Analysis
+            graded={graded}
+            idx={idx}
+            onBack={() => setViewing(null)}
+            onNew={startAttempt}
+            onDelete={() => setDeleting(viewing)}
+          />
+          {deleteModal}
+        </>
       );
     }
   }
@@ -403,7 +435,7 @@ export default function BpscTest() {
   /* ═══════════════ Dashboard ═══════════════ */
   const best = graded.reduce((m, g) => Math.max(m, g.res.score), -Infinity);
   const avg = graded.length ? graded.reduce((s, g) => s + g.res.score, 0) / graded.length : 0;
-  const abandoned = history.attemptsStarted - history.records.length;
+  const abandoned = history.attemptsStarted - history.records.length - history.deleted;
 
   return (
     <div className="bt-root">
@@ -414,7 +446,7 @@ export default function BpscTest() {
         <ul className="bt-rules">
           <li>Time: <b>{TEST.durationMin / 60} hours</b>. The test submits itself when time runs out.</li>
           <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>−⅓</b> · (E) "Question not attempted" <b>0</b>.</li>
-          <li>Every attempt is recorded permanently and cannot be reset. Starting a test counts as an attempt even if you leave it without submitting.</li>
+          <li>Every attempt is recorded and the attempt count can never be reset. Starting a test counts as an attempt even if you leave it without submitting. A single attempt can be deleted after confirming with today's date.</li>
           <li className="bt-warn">
             The answer key is self-prepared, not official. Questions tagged <b>verify</b> are mostly late-2026 current affairs and should be cross-checked.
           </li>
@@ -430,6 +462,7 @@ export default function BpscTest() {
           <Stat label="Attempts" value={history.attemptsStarted} />
           <Stat label="Submitted" value={history.records.length} />
           <Stat label="Not submitted" value={abandoned} />
+          {history.deleted > 0 && <Stat label="Deleted" value={history.deleted} />}
           <Stat label="Best score" value={graded.length ? best.toFixed(2) : "—"} tone="ok" />
           <Stat label="Average score" value={graded.length ? avg.toFixed(2) : "—"} />
         </div>
@@ -457,9 +490,16 @@ export default function BpscTest() {
                     <td>{res.blank}</td>
                     <td>{res.accuracy.toFixed(0)}%</td>
                     <td>{fmtDur(res.duration)}</td>
-                    <td>
+                    <td className="bt-row-actions">
                       <button className="bt-link" onClick={() => setViewing(rec.attemptNo)}>
                         Analysis →
+                      </button>
+                      <button
+                        className="bt-link bt-link-danger"
+                        onClick={() => setDeleting(rec.attemptNo)}
+                        aria-label={`Delete attempt ${rec.attemptNo}`}
+                      >
+                        Delete
                       </button>
                     </td>
                   </tr>
@@ -469,6 +509,7 @@ export default function BpscTest() {
           </>
         )}
       </div>
+      {deleteModal}
     </div>
   );
 }
@@ -501,7 +542,62 @@ function ScoreTrend({ graded, highlight }) {
   );
 }
 
-function Analysis({ graded, idx, onBack, onNew }) {
+function DeleteModal({ attemptNo, onCancel, onConfirm }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState("");
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+    const onKey = (e) => e.key === "Escape" && onCancel();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+
+  const submit = (e) => {
+    e.preventDefault();
+    if (value.trim() === todayDDMMYYYY()) onConfirm();
+    else setError("That doesn't match today's date in DDMMYYYY format.");
+  };
+
+  return (
+    <div className="bt-root bt-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+      <form className="bt-modal" role="dialog" aria-modal="true" aria-labelledby="bt-del-title" onSubmit={submit}>
+        <h3 id="bt-del-title" className="bt-h3">Delete attempt #{attemptNo}?</h3>
+        <p className="bt-muted">
+          This permanently removes the attempt's answers, marks and analysis. The total attempt count will not go down.
+        </p>
+        <label className="bt-modal-label" htmlFor="bt-del-input">
+          Type today's date as <b>DDMMYYYY</b> to confirm
+        </label>
+        <input
+          id="bt-del-input"
+          ref={inputRef}
+          className={`bt-input${error ? " invalid" : ""}`}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={8}
+          placeholder="DDMMYYYY"
+          value={value}
+          onChange={(e) => {
+            setValue(e.target.value.replace(/\D/g, ""));
+            setError("");
+          }}
+        />
+        {error && <p className="bt-error" role="alert">{error}</p>}
+        <div className="bt-modal-actions">
+          <button type="button" className="bt-btn" onClick={onCancel}>Cancel</button>
+          <button type="submit" className="bt-btn bt-danger" disabled={value.length !== 8}>
+            Delete attempt
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Analysis({ graded, idx, onBack, onNew, onDelete }) {
   const { rec, res } = graded[idx];
   const prev = idx > 0 ? graded[idx - 1] : null;
   const [filter, setFilter] = useState("all");
@@ -581,6 +677,7 @@ function Analysis({ graded, idx, onBack, onNew }) {
           </div>
           <div className="bt-actions">
             <button className="bt-btn" onClick={onBack}>← All attempts</button>
+            <button className="bt-btn bt-danger-outline" onClick={onDelete}>Delete attempt</button>
             <button className="bt-btn bt-primary" onClick={onNew}>Start new attempt</button>
           </div>
         </div>
@@ -786,6 +883,21 @@ const styles = `
 .bt-primary{background:var(--primary);border-color:var(--primary);color:#fff}
 .bt-primary:hover:not(:disabled){color:#fff;filter:brightness(1.1)}
 .bt-link{border:0;background:none;color:var(--primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer;padding:0}
+.bt-link-danger{color:var(--bad);margin-left:12px}
+.bt-row-actions{white-space:nowrap}
+.bt-danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.bt-danger:hover:not(:disabled){color:#fff!important;border-color:var(--bad)!important;filter:brightness(1.1)}
+.bt-danger-outline{color:var(--bad);border-color:var(--bad)}
+.bt-danger-outline:hover:not(:disabled){background:var(--bad-bg);color:var(--bad)!important;border-color:var(--bad)!important}
+.bt-modal-backdrop{position:fixed;inset:0;z-index:2000;max-width:none;margin:0;padding:16px;background:rgba(15,20,30,.5);display:flex;align-items:center;justify-content:center}
+.bt-modal{background:var(--surface);border-radius:12px;padding:20px;width:min(420px,100%);box-shadow:0 12px 40px rgba(0,0,0,.25)}
+.bt-modal .bt-muted{margin:0 0 14px}
+.bt-modal-label{display:block;font-size:14px;margin-bottom:6px}
+.bt-input{width:100%;font:inherit;font-size:18px;letter-spacing:.15em;padding:9px 12px;border:1px solid var(--line);border-radius:8px}
+.bt-input:focus{outline:2px solid var(--primary);outline-offset:1px}
+.bt-input.invalid{border-color:var(--bad)}
+.bt-error{color:var(--bad);font-size:13px;margin:6px 0 0}
+.bt-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .bt-actions{display:flex;gap:8px;flex-wrap:wrap}
 
 .bt-topbar{position:sticky;top:var(--app-header-h,0px);z-index:2;display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 16px;margin-bottom:14px}
