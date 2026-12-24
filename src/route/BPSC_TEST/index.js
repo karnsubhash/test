@@ -569,8 +569,12 @@ function DeleteModal({ onCancel, onConfirm }) {
           autoComplete="off"
           aria-label="Password"
           value={value}
+          enterKeyHint="done"
           onChange={(e) => setValue(e.target.value)}
         />
+        <button type="submit" className="bt-btn bt-del-btn">
+          Delete
+        </button>
       </form>
     </div>
   );
@@ -871,6 +875,11 @@ const styles = `
 .bt-modal-backdrop{position:fixed;inset:0;z-index:2000;max-width:none;margin:0;padding:16px;background:rgba(15,20,30,.5);display:flex;align-items:center;justify-content:center}
 .bt-modal{background:var(--surface);border-radius:12px;padding:20px;width:min(420px,100%);box-shadow:0 12px 40px rgba(0,0,0,.25)}
 .bt-input{width:100%;font:inherit;font-size:18px;letter-spacing:.15em;padding:9px 12px;border:1px solid var(--line);border-radius:8px}
+.bt-modal{display:flex;gap:8px;align-items:stretch}
+.bt-modal .bt-input{flex:1;min-width:0;font-size:16px}
+.bt-del-btn{flex:0 0 auto;background:var(--bad);border-color:var(--bad);color:#fff;min-height:44px;padding:0 18px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.bt-del-btn:hover{color:#fff!important;border-color:var(--bad)!important;filter:brightness(1.08)}
+.bt-del-btn:active{transform:scale(.96)}
 .bt-input:focus{outline:2px solid var(--primary);outline-offset:1px}
 .bt-actions{display:flex;gap:8px;flex-wrap:wrap}
 
