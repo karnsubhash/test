@@ -130,6 +130,24 @@ export default function BpscTest() {
   const [now, setNow] = useState(Date.now());
   const [viewing, setViewing] = useState(null); // attemptNo whose analysis is open
   const lastSwitch = useRef(Date.now());
+  const touchStart = useRef(null); // { x, y, t } for swipe navigation
+  const [drawerOpen, setDrawerOpen] = useState(false); // mobile question drawer
+
+  // While the mobile drawer is open: lock page scroll and close on Escape.
+  useEffect(() => {
+    if (!drawerOpen) return undefined;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e) => e.key === "Escape" && setDrawerOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [drawerOpen]);
+  useEffect(() => {
+    if (!current) setDrawerOpen(false);
+  }, [current]);
 
   const total = TEST.questions.length;
   const durationMs = TEST.durationMin * 60 * 1000;
@@ -215,6 +233,29 @@ export default function BpscTest() {
         delete answers[q.id];
         return { ...att, answers };
       });
+    // Swipe navigation (touch devices): swipe left → next, swipe right → previous.
+    // Only a quick, mostly-horizontal swipe counts, so vertical scrolling and
+    // taps on options are not affected.
+    const onTouchStart = (e) => {
+      if (e.touches.length !== 1) {
+        touchStart.current = null;
+        return;
+      }
+      const t = e.touches[0];
+      touchStart.current = { x: t.clientX, y: t.clientY, t: Date.now() };
+    };
+    const onTouchEnd = (e) => {
+      const start = touchStart.current;
+      touchStart.current = null;
+      if (!start) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || Date.now() - start.t > 800) return;
+      if (dx < 0 && qIndex < total) goTo(qIndex + 1);
+      else if (dx > 0 && qIndex > 1) goTo(qIndex - 1);
+    };
+
     const submit = () => {
       const blanks = total - answeredCount;
       const msg = blanks
@@ -222,6 +263,35 @@ export default function BpscTest() {
         : `Submit attempt #${current.attemptNo}?`;
       if (window.confirm(msg)) finishAttempt(false);
     };
+
+    // Question palette — shown in the side column on desktop and in the drawer on mobile.
+    const palette = (
+      <>
+            <div className="bt-legend">
+              <span><i className="sw answered" /> Answered</span>
+              <span><i className="sw e" /> (E)</span>
+              <span><i className="sw" /> Blank</span>
+            </div>
+            <div className="bt-grid">
+              {TEST.questions.map((x) => {
+                const a = current.answers[x.id];
+                const cls = !a ? "" : a === "E" ? " e" : " answered";
+                return (
+                  <button
+                    key={x.id}
+                    className={`bt-cell${cls}${x.id === qIndex ? " current" : ""}`}
+                    onClick={() => {
+                      goTo(x.id);
+                      setDrawerOpen(false);
+                    }}
+                  >
+                    {x.id}
+                  </button>
+                );
+              })}
+            </div>
+      </>
+    );
 
     return (
       <div className="bt-root">
@@ -233,12 +303,30 @@ export default function BpscTest() {
           <span className={`bt-timer${remaining < 600 ? " low" : ""}`}>⏱ {fmtClock(remaining)}</span>
           <span className="bt-muted">Answered {answeredCount}/{total}</span>
           <button className="bt-btn bt-primary" onClick={submit}>Submit</button>
+          <button
+            className="bt-burger"
+            aria-label="Open question list"
+            aria-expanded={drawerOpen}
+            aria-controls="bt-drawer"
+            onClick={() => setDrawerOpen(true)}
+          >
+            <span />
+            <span />
+            <span />
+          </button>
         </div>
 
         <div className="bt-layout">
-          <div className="bt-card">
+          <div
+            className="bt-card bt-swipe"
+            key={q.id}
+            onTouchStart={onTouchStart}
+            onTouchEnd={onTouchEnd}
+            onTouchCancel={() => (touchStart.current = null)}
+          >
             <div className="bt-qhead">
               <span className="bt-qnum">Question {q.id} of {total}</span>
+              <span className="bt-swipe-hint">← swipe →</span>
               <span className="bt-tag">{q.subject}</span>
             </div>
             <p className="bt-qtext">{multiline(q.question)}</p>
@@ -270,29 +358,29 @@ export default function BpscTest() {
             </div>
           </div>
 
-          <aside className="bt-card bt-palette">
-            <div className="bt-legend">
-              <span><i className="sw answered" /> Answered</span>
-              <span><i className="sw e" /> (E)</span>
-              <span><i className="sw" /> Blank</span>
-            </div>
-            <div className="bt-grid">
-              {TEST.questions.map((x) => {
-                const a = current.answers[x.id];
-                const cls = !a ? "" : a === "E" ? " e" : " answered";
-                return (
-                  <button
-                    key={x.id}
-                    className={`bt-cell${cls}${x.id === qIndex ? " current" : ""}`}
-                    onClick={() => goTo(x.id)}
-                  >
-                    {x.id}
-                  </button>
-                );
-              })}
-            </div>
-          </aside>
+          <aside className="bt-card bt-palette">{palette}</aside>
         </div>
+
+        <div
+          className={`bt-drawer-backdrop${drawerOpen ? " open" : ""}`}
+          onClick={() => setDrawerOpen(false)}
+          aria-hidden="true"
+        />
+        <aside
+          id="bt-drawer"
+          className={`bt-drawer${drawerOpen ? " open" : ""}`}
+          aria-hidden={!drawerOpen}
+          aria-label="Questions"
+        >
+          <div className="bt-drawer-head">
+            <b>Questions</b>
+            <span className="bt-muted">Answered {answeredCount}/{total}</span>
+            <button className="bt-drawer-close" aria-label="Close question list" onClick={() => setDrawerOpen(false)}>
+              ✕
+            </button>
+          </div>
+          {drawerOpen && palette}
+        </aside>
       </div>
     );
   }
@@ -700,13 +788,36 @@ const styles = `
 .bt-link{border:0;background:none;color:var(--primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer;padding:0}
 .bt-actions{display:flex;gap:8px;flex-wrap:wrap}
 
-.bt-topbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 16px;margin-bottom:14px}
+.bt-topbar{position:sticky;top:var(--app-header-h,0px);z-index:2;display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 16px;margin-bottom:14px}
 .bt-topbar-title{font-weight:700;flex:1}
 .bt-timer{font-variant-numeric:tabular-nums;font-weight:700}
 .bt-timer.low{color:var(--bad)}
 
 .bt-layout{display:grid;grid-template-columns:1fr 300px;gap:14px;align-items:start}
 @media (max-width:860px){.bt-layout{grid-template-columns:1fr}}
+.bt-burger{display:none;flex-direction:column;justify-content:center;gap:4px;width:40px;height:38px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);cursor:pointer}
+.bt-burger span{display:block;height:2px;background:var(--ink);border-radius:2px}
+.bt-drawer,.bt-drawer-backdrop{display:none}
+@media (max-width:860px){
+  .bt-palette{display:none}
+  .bt-burger{display:flex}
+  .bt-topbar{gap:10px;padding:8px 12px}
+  .bt-topbar-title{flex-basis:100%;font-size:14px}
+  .bt-topbar .bt-btn.bt-primary{margin-left:auto}
+  .bt-drawer-backdrop{display:block;position:fixed;inset:0;z-index:1000;background:rgba(15,20,30,.45);opacity:0;pointer-events:none;transition:opacity .2s}
+  .bt-drawer-backdrop.open{opacity:1;pointer-events:auto}
+  .bt-drawer{display:flex;flex-direction:column;position:fixed;top:0;right:0;bottom:0;z-index:1001;width:min(320px,86vw);background:var(--surface);box-shadow:-8px 0 24px rgba(0,0,0,.18);padding:14px;transform:translateX(100%);visibility:hidden;transition:transform .22s ease,visibility 0s linear .22s}
+  .bt-drawer.open{transform:none;visibility:visible;transition:transform .22s ease}
+  .bt-drawer .bt-grid{grid-template-columns:repeat(6,1fr);gap:6px;max-height:none;overflow:auto;flex:1;align-content:start}
+  .bt-drawer .bt-cell{font-size:14px;padding:9px 0}
+}
+.bt-drawer-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.bt-drawer-close{margin-left:auto;border:1px solid var(--line);background:var(--surface);border-radius:8px;width:34px;height:34px;font-size:15px;cursor:pointer;color:var(--ink)}
+.bt-swipe{touch-action:pan-y;animation:bt-in .18s ease-out}
+@keyframes bt-in{from{opacity:.4;transform:translateX(6px)}to{opacity:1;transform:none}}
+.bt-swipe-hint{display:none;margin-left:auto;font-size:12px;color:var(--muted)}
+@media (hover:none) and (pointer:coarse){.bt-swipe-hint{display:inline}}
+@media (prefers-reduced-motion:reduce){.bt-swipe{animation:none}.bt-drawer,.bt-drawer-backdrop{transition:none!important}}
 .bt-qhead{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
 .bt-qnum{font-weight:700;color:var(--primary);font-size:14px}
 .bt-tag{font-size:12px;color:var(--muted);background:var(--primary-soft);padding:2px 8px;border-radius:999px}
@@ -723,7 +834,7 @@ const styles = `
 .bt-opt-key{font-weight:700;color:var(--muted);flex:0 0 auto}
 .bt-nav{display:flex;justify-content:space-between;gap:8px;margin-top:16px}
 
-.bt-palette{position:sticky;top:70px}
+.bt-palette{position:sticky;top:calc(var(--app-header-h,0px) + 70px)}
 .bt-legend{display:flex;gap:12px;font-size:12px;color:var(--muted);margin-bottom:10px;flex-wrap:wrap}
 .sw{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--line);vertical-align:-2px;margin-right:3px}
 .sw.answered{background:var(--ok);border-color:var(--ok)}
@@ -759,7 +870,7 @@ const styles = `
 .bt-row-click.active td{background:var(--primary-soft);font-weight:600}
 .bt-table tfoot td{border-top:2px solid var(--line);border-bottom:0}
 .bt-filter-lbl{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;min-width:58px}
-.bt-subjects{scroll-margin-top:12px}
+.bt-subjects{scroll-margin-top:calc(var(--app-header-h,0px) + 12px)}
 .bt-subj-summary{padding:10px 16px;font-size:14px}
 .bt-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .bt-chip{font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}

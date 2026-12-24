@@ -15,12 +15,30 @@ const navStyle = {
   padding: 5,
   fontSize: 20,
   cursor: "pointer",
+  flex: "0 0 auto",
   margin: 2,
   // backgroundColor: "darkOrange",
   borderRadius: 5,
 };
 const Index = () => {
   const [selectedMenu, setSelectedMenu] = React.useState("BPSC_TEST");
+  const headerRef = React.useRef(null);
+
+  // Publish the header height as --app-header-h so pages can place their own
+  // sticky bars just below the fixed header.
+  React.useLayoutEffect(() => {
+    const el = headerRef.current;
+    if (!el) return undefined;
+    const update = () =>
+      document.documentElement.style.setProperty(
+        "--app-header-h",
+        `${el.offsetHeight}px`,
+      );
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const getItem = () => {
     switch (selectedMenu) {
@@ -65,13 +83,25 @@ const Index = () => {
         CRL PROJECTS
       </div> */}
       <div
+        ref={headerRef}
         style={{
+          position: "sticky",
+          top: 0,
+          zIndex: 900,
           width: "100%",
-          display: "flex",
-          backgroundColor: "transparent",
-          justifyContent: "center",
+          backgroundColor: "#fff",
+          boxShadow: "0 1px 4px rgba(0,0,0,0.12)",
+          overflowX: "auto",
+          whiteSpace: "nowrap",
         }}
       >
+        <div
+          style={{
+            display: "flex",
+            width: "max-content",
+            margin: "0 auto",
+          }}
+        >
         <div
           style={{
             ...navStyle,
@@ -186,6 +216,7 @@ const Index = () => {
         >
           CSE PYQ
         </div> */}
+        </div>
       </div>
       {getItem()}
 
