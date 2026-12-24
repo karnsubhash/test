@@ -3,11 +3,12 @@ import EditPdf from "./EditPdf";
 import BpscCurrentAffairs from "./Home";
 import ImportantPoints from "./ImportantPoints";
 import Map from "./Map";
+import BpscTest from "./BPSC_TEST";
 import APFC_PYQ from "./APFC_PYQ";
-import APFC_NOTES from "./APFC_NOTES";
+// import APFC_NOTES from "./APFC_NOTES";
 import APFC_ENGLISH from "./APFC_ENGLISH/intex";
-import RootFlashcards from "./RootWords";
-import Pestel from "./PESTEL";
+// import RootFlashcards from "./RootWords";
+// import Pestel from "./PESTEL";
 // import CSE_PYQ from "./CSE_PYQ/TestSeries";
 
 const navStyle = {
@@ -19,12 +20,14 @@ const navStyle = {
   borderRadius: 5,
 };
 const Index = () => {
-  const [selectedMenu, setSelectedMenu] = React.useState("APFC_NOTES");
+  const [selectedMenu, setSelectedMenu] = React.useState("BPSC_TEST");
 
   const getItem = () => {
     switch (selectedMenu) {
-      case "APFC_NOTES":
-        return <APFC_NOTES />;
+      case "BPSC_TEST":
+        return <BpscTest />;
+      // case "APFC_NOTES":
+      //   return <APFC_NOTES />;
       case "APFC_PYQ":
         return <APFC_PYQ />;
       case "BPSC_CURRENT_AFFAIRS":
@@ -37,10 +40,10 @@ const Index = () => {
         return <APFC_ENGLISH />;
       case "EDIT_PDF":
         return <EditPdf />;
-      case "ROOT_WORDS":
-        return <RootFlashcards />;
-      case "PESTEL":
-        return <Pestel />;
+      // case "ROOT_WORDS":
+      //   return <RootFlashcards />;
+      // case "PESTEL":
+      //   return <Pestel />;
       // case "CSE_PYQ":
       //   return <CSE_PYQ />;
       default:
@@ -73,13 +76,23 @@ const Index = () => {
           style={{
             ...navStyle,
             backgroundColor:
+              selectedMenu === "BPSC_TEST" ? "lightSkyBlue" : "darkOrange",
+          }}
+          onClick={() => setSelectedMenu("BPSC_TEST")}
+        >
+          BPSC Test
+        </div>
+        {/* <div
+          style={{
+            ...navStyle,
+            backgroundColor:
               selectedMenu === "APFC_NOTES" ? "lightSkyBlue" : "darkOrange",
           }}
           onClick={() => setSelectedMenu("APFC_NOTES")}
         >
           APFC Notes
-        </div>
-        <div
+        </div> */}
+        {/* <div
           style={{
             ...navStyle,
             backgroundColor:
@@ -88,8 +101,8 @@ const Index = () => {
           onClick={() => setSelectedMenu("ROOT_WORDS")}
         >
           Root Words
-        </div>
-        <div
+        </div> */}
+        {/* <div
           style={{
             ...navStyle,
             backgroundColor:
@@ -98,7 +111,7 @@ const Index = () => {
           onClick={() => setSelectedMenu("PESTEL")}
         >
           PESTEL
-        </div>
+        </div> */}
         {/* <div
           style={{
             ...navStyle,
