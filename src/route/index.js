@@ -23,6 +23,13 @@ const navStyle = {
 const Index = () => {
   const [selectedMenu, setSelectedMenu] = React.useState("BPSC_TEST");
   const headerRef = React.useRef(null);
+  const [reloading, setReloading] = React.useState(false);
+
+  // Spin the icon briefly so the tap feels acknowledged, then reload.
+  const reload = () => {
+    setReloading(true);
+    setTimeout(() => window.location.reload(), 350);
+  };
 
   // Publish the header height as --app-header-h so pages can place their own
   // sticky bars just below the fixed header.
@@ -79,6 +86,7 @@ const Index = () => {
 
   return (
     <div>
+      <style>{reloadStyles}</style>
       {/* <div style={{ height: "100px", textAlign: "center", fontSize: 60 }}>
         CRL PROJECTS
       </div> */}
@@ -220,23 +228,22 @@ const Index = () => {
         </div>
         </div>
         <button
-          onClick={() => window.location.reload()}
+          className={`app-reload${reloading ? " spinning" : ""}`}
+          onClick={reload}
           title="Reload page"
           aria-label="Reload page"
-          style={{
-            flex: "0 0 auto",
-            margin: "0 8px",
-            width: 36,
-            height: 36,
-            fontSize: 20,
-            lineHeight: 1,
-            border: "1px solid #ddd",
-            borderRadius: 8,
-            background: "#fff",
-            cursor: "pointer",
-          }}
+          disabled={reloading}
         >
-          ⟳
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path
+              d="M20 12a8 8 0 1 1-2.34-5.66"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+            <path d="M20.5 3.5v5h-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
       </div>
       {getItem()}
@@ -251,5 +258,43 @@ const Index = () => {
     </div>
   );
 };
+
+const reloadStyles = `
+.app-reload {
+  flex: 0 0 auto;
+  margin: 0 8px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(145deg, #ffa53d 0%, #ff8c00 45%, #e8590c 100%);
+  box-shadow: 0 3px 10px rgba(232, 89, 12, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+.app-reload svg { transition: transform 0.4s ease; }
+@media (hover: hover) {
+  .app-reload:hover { filter: brightness(1.06); box-shadow: 0 5px 14px rgba(232, 89, 12, 0.45), inset 0 1px 0 rgba(255,255,255,.35); }
+  .app-reload:hover svg { transform: rotate(90deg); }
+}
+.app-reload:active { transform: scale(0.9); box-shadow: 0 1px 4px rgba(232, 89, 12, 0.4); }
+.app-reload:focus-visible { outline: 3px solid rgba(135, 206, 250, 0.9); outline-offset: 2px; }
+.app-reload:disabled { cursor: default; }
+.app-reload.spinning svg { animation: app-reload-spin 0.6s linear infinite; }
+@keyframes app-reload-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .app-reload, .app-reload svg { transition: none; }
+  .app-reload.spinning svg { animation: none; }
+}
+`;
 
 export default Index;

@@ -470,7 +470,7 @@ export default function BpscTest() {
         ) : (
           <>
             <ScoreTrend graded={graded} />
-            <table className="bt-table">
+            <table className="bt-table bt-history">
               <thead>
                 <tr>
                   <th>#</th><th>Date</th><th>Score</th><th>Correct</th><th>Wrong</th>
@@ -480,15 +480,15 @@ export default function BpscTest() {
               <tbody>
                 {[...graded].reverse().map(({ rec, res }) => (
                   <tr key={rec.attemptNo}>
-                    <td>{rec.attemptNo}</td>
-                    <td className="left">{fmtDate(rec.submittedAt)}{rec.autoSubmitted ? " (time up)" : ""}</td>
-                    <td><b>{res.score.toFixed(2)}</b></td>
-                    <td className="ok">{res.correct}</td>
-                    <td className="bad">{res.wrong}</td>
-                    <td>{res.e}</td>
-                    <td>{res.blank}</td>
-                    <td>{res.accuracy.toFixed(0)}%</td>
-                    <td>{fmtDur(res.duration)}</td>
+                    <td className="bt-c-no" data-label="Attempt">#{rec.attemptNo}</td>
+                    <td className="left bt-c-date" data-label="Date">{fmtDate(rec.submittedAt)}{rec.autoSubmitted ? " (time up)" : ""}</td>
+                    <td className="bt-c-score" data-label="Score"><b>{res.score.toFixed(2)}</b></td>
+                    <td className="ok" data-label="Correct">{res.correct}</td>
+                    <td className="bad" data-label="Wrong">{res.wrong}</td>
+                    <td data-label="(E)">{res.e}</td>
+                    <td data-label="Blank">{res.blank}</td>
+                    <td data-label="Accuracy">{res.accuracy.toFixed(0)}%</td>
+                    <td data-label="Time">{fmtDur(res.duration)}</td>
                     <td className="bt-row-actions">
                       <button className="bt-link" onClick={() => setViewing(rec.attemptNo)}>
                         Analysis →
@@ -693,7 +693,8 @@ function Analysis({ graded, idx, onBack, onNew, onDelete }) {
         <p className="bt-muted bt-note">
           Marks per subject use the paper's rule: +1 correct, −⅓ wrong, −⅓ blank, 0 for (E). Click a subject to see its questions.
         </p>
-        <table className="bt-table">
+        <div className="bt-table-scroll">
+        <table className="bt-table bt-subject-table">
           <thead>
             <tr>
               <th className="left">Subject</th><th>Qs</th><th>Correct</th><th>Wrong</th>
@@ -741,6 +742,7 @@ function Analysis({ graded, idx, onBack, onNew, onDelete }) {
             </tr>
           </tfoot>
         </table>
+        </div>
         {slowest.length > 0 && (
           <p className="bt-muted">
             Most time spent on:{" "}
@@ -844,7 +846,7 @@ const styles = `
   --primary:#2d4a8a; --primary-soft:#eaf0fb; --ok:#1a7f5a; --ok-bg:#e8f5ee;
   --bad:#c0392b; --bad-bg:#fbecea; --warn:#9a6a00; --warn-bg:#fdf3d8;
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-  color:var(--ink); max-width:1100px; margin:12px auto; padding:0 16px 40px; line-height:1.55;
+  color:var(--ink); max-width:1100px; margin:12px auto; padding:0 16px 40px; line-height:1.55; -webkit-text-size-adjust:100%; text-size-adjust:100%;
 }
 .bt-root *{box-sizing:border-box}
 .bt-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:14px}
@@ -941,6 +943,36 @@ const styles = `
 .bt-table th{font-size:12px;color:var(--muted);font-weight:600}
 .bt-table .left,.bt-table th:first-child,.bt-table td:first-child{text-align:left}
 
+.bt-qtext,.bt-opt,.bt-expl,.bt-rules,.bt-sub{overflow-wrap:anywhere}
+.bt-table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px}
+.bt-subject-table{min-width:640px}
+
+/* Phones: stop any element from widening the page (Safari zooms out otherwise). */
+@media (max-width:600px){
+  .bt-root{padding:0 10px 32px;margin-top:8px}
+  .bt-card{padding:14px}
+  .bt-title{font-size:19px}
+  .bt-rules{padding-left:18px;font-size:14px}
+  .bt-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .bt-stat{padding:8px 10px}
+  .bt-stat b{font-size:18px}
+  .bt-result-head .bt-actions{width:100%}
+  .bt-result-head .bt-actions .bt-btn{flex:1 1 auto}
+  .bt-yours{margin-left:0;flex-basis:100%}
+  .bt-count{margin-left:0;flex-basis:100%}
+
+  /* Attempt history: one card per attempt instead of a 10-column table. */
+  .bt-history thead{display:none}
+  .bt-history,.bt-history tbody{display:block}
+  .bt-history tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .bt-history td{display:flex;flex-direction:column;align-items:flex-start;text-align:left!important;border:0;padding:0;min-width:0}
+  .bt-history td[data-label]::before{content:attr(data-label);font-size:11px;color:var(--muted);font-weight:600}
+  .bt-history .bt-c-no{grid-column:1;font-weight:700;color:var(--primary)}
+  .bt-history .bt-c-date{grid-column:2 / 4}
+  .bt-history .bt-c-score b{font-size:17px}
+  .bt-history .bt-row-actions{grid-column:1 / -1;flex-direction:row;justify-content:space-between;padding-top:4px}
+  .bt-history .bt-row-actions .bt-link{font-size:14px;padding:6px 0;margin:0}
+}
 .bt-trend{display:flex;align-items:flex-end;gap:8px;height:130px;padding:6px 0 0;margin-bottom:14px;border-bottom:1px solid var(--line);overflow-x:auto}
 .bt-trend-col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:34px}
 .bt-trend-bar{width:22px;background:#b8c6e6;border-radius:4px 4px 0 0}
