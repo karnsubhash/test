@@ -1,36 +1,79 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import TEST from "./testData";
 
 /**
- * BPSC Test — timed mock test in BPSC CCE (Pre) format.
+ * BPSC Test — timed mock test in BPSC CCE (Pre) format, with permanent
+ * attempt history and per-attempt solution analysis.
  *
  * Marking (as printed on the booklet):
- *   correct        +1
- *   wrong          −1/3
- *   (E) chosen      0      ("Question not attempted")
- *   left blank     −1/3
+ *   correct +1 · wrong −1/3 · (E) 0 · left blank −1/3
  *
- * Progress (answers, start time, submitted flag) is saved to localStorage so a
- * page refresh does not lose the attempt.
+ * Storage (localStorage):
+ *   HISTORY_KEY  { attemptsStarted, records: [ { attemptNo, startedAt, submittedAt,
+ *                  autoSubmitted, answers, times } ] }
+ *                The UI only ever appends to this — there is deliberately no reset
+ *                or delete control. Starting a test counts as an attempt even if it
+ *                is never submitted.
+ *   CURRENT_KEY  the in-progress attempt { attemptNo, startedAt, answers, times }
+ *
+ * Scores are recomputed from the stored answers each time they are shown, so a
+ * correction to the answer key in testData.js re-grades old attempts too.
  */
 
 const LETTERS = ["A", "B", "C", "D"];
-const STORAGE_KEY = `bpsc-test-${TEST.id}-v1`;
+const HISTORY_KEY = `bpsc-test-${TEST.id}-history-v1`;
+const CURRENT_KEY = `bpsc-test-${TEST.id}-current-v1`;
+const LEGACY_KEY = `bpsc-test-${TEST.id}-v1`;
 
-const loadState = () => {
+const read = (key) => {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null;
+    return JSON.parse(localStorage.getItem(key)) || null;
   } catch {
     return null;
   }
 };
 
-const fmtTime = (sec) => {
+const loadHistory = () => {
+  const h = read(HISTORY_KEY) || { attemptsStarted: 0, records: [] };
+  // One-time migration from the earlier single-attempt version.
+  const legacy = read(LEGACY_KEY);
+  if (legacy && legacy.startedAt) {
+    if (legacy.submitted) {
+      h.records.push({
+        attemptNo: h.attemptsStarted + 1,
+        startedAt: legacy.startedAt,
+        submittedAt: legacy.startedAt,
+        autoSubmitted: false,
+        answers: legacy.answers || {},
+        times: {},
+      });
+    }
+    h.attemptsStarted += 1;
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(h));
+  }
+  localStorage.removeItem(LEGACY_KEY);
+  return h;
+};
+
+const fmtClock = (sec) => {
   const s = Math.max(0, Math.floor(sec));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   return `${h}:${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 };
+const fmtDur = (sec) => {
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  return m ? `${m}m ${s % 60}s` : `${s}s`;
+};
+const fmtDate = (ms) =>
+  new Date(ms).toLocaleString(undefined, {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
 const multiline = (text) =>
   String(text)
@@ -42,293 +85,591 @@ const multiline = (text) =>
       </React.Fragment>
     ));
 
+const outcome = (q, a) => (!a ? "blank" : a === "E" ? "e" : a === q.ans ? "ok" : "bad");
+
+/** Grades a stored record against the current answer key. */
+const grade = (rec) => {
+  let correct = 0;
+  let wrong = 0;
+  let e = 0;
+  let blank = 0;
+  const bySubject = {};
+  for (const q of TEST.questions) {
+    const subj = q.subject.split(" · ")[0];
+    const s = (bySubject[subj] = bySubject[subj] || {
+      total: 0, correct: 0, wrong: 0, e: 0, blank: 0, time: 0,
+    });
+    s.total += 1;
+    s.time += rec.times?.[q.id] || 0;
+    const o = outcome(q, rec.answers[q.id]);
+    if (o === "ok") { correct += 1; s.correct += 1; }
+    else if (o === "bad") { wrong += 1; s.wrong += 1; }
+    else if (o === "e") { e += 1; s.e += 1; }
+    else { blank += 1; s.blank += 1; }
+  }
+  for (const s of Object.values(bySubject)) {
+    // Same marking as the paper, so the subject marks add up to the total score.
+    s.marks = s.correct - (s.wrong + s.blank) / 3;
+    s.penalty = (s.wrong + s.blank) / 3;
+  }
+  const attempted = correct + wrong;
+  return {
+    correct, wrong, e, blank, attempted,
+    score: correct - (wrong + blank) / 3,
+    accuracy: attempted ? (correct * 100) / attempted : 0,
+    penalty: (wrong + blank) / 3,
+    duration: ((rec.submittedAt || rec.startedAt) - rec.startedAt) / 1000,
+    bySubject,
+  };
+};
+
 export default function BpscTest() {
-  const saved = loadState();
-  const [answers, setAnswers] = useState(saved?.answers || {}); // qid -> "A".."E"
-  const [startedAt, setStartedAt] = useState(saved?.startedAt || null);
-  const [submitted, setSubmitted] = useState(saved?.submitted || false);
-  const [current, setCurrent] = useState(1);
+  const [history, setHistory] = useState(loadHistory);
+  const [current, setCurrentAttempt] = useState(() => read(CURRENT_KEY));
+  const [qIndex, setQIndex] = useState(1);
   const [now, setNow] = useState(Date.now());
-  const [reviewFilter, setReviewFilter] = useState("all");
+  const [viewing, setViewing] = useState(null); // attemptNo whose analysis is open
+  const lastSwitch = useRef(Date.now());
 
   const total = TEST.questions.length;
   const durationMs = TEST.durationMin * 60 * 1000;
 
   useEffect(() => {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ answers, startedAt, submitted }),
-    );
-  }, [answers, startedAt, submitted]);
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+  }, [history]);
 
   useEffect(() => {
-    if (!startedAt || submitted) return undefined;
+    if (current) localStorage.setItem(CURRENT_KEY, JSON.stringify(current));
+    else localStorage.removeItem(CURRENT_KEY);
+  }, [current]);
+
+  useEffect(() => {
+    if (!current) return undefined;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, [startedAt, submitted]);
+  }, [current]);
 
-  const remaining = startedAt ? (startedAt + durationMs - now) / 1000 : TEST.durationMin * 60;
+  /** Seconds spent on the visible question since the last switch (resets the clock). */
+  const takeElapsed = () => {
+    const t = Date.now();
+    const spent = (t - lastSwitch.current) / 1000;
+    lastSwitch.current = t;
+    return spent;
+  };
+  const addTime = (att, qid, spent) =>
+    !att || spent <= 0
+      ? att
+      : { ...att, times: { ...att.times, [qid]: (att.times?.[qid] || 0) + spent } };
+  const withTimeLogged = (att) => addTime(att, qIndex, takeElapsed());
+
+  const goTo = (n) => {
+    const spent = takeElapsed();
+    const qid = qIndex;
+    setCurrentAttempt((att) => addTime(att, qid, spent));
+    setQIndex(n);
+  };
+
+  const startAttempt = () => {
+    const attemptNo = history.attemptsStarted + 1;
+    const startedAt = Date.now();
+    setHistory((h) => ({ ...h, attemptsStarted: h.attemptsStarted + 1 }));
+    setCurrentAttempt({ attemptNo, startedAt, answers: {}, times: {} });
+    setQIndex(1);
+    setNow(startedAt);
+    setViewing(null);
+    lastSwitch.current = startedAt;
+  };
+
+  const finishAttempt = (auto) => {
+    const att = withTimeLogged(current);
+    const submittedAt = Math.min(Date.now(), att.startedAt + durationMs);
+    const record = { ...att, submittedAt, autoSubmitted: auto };
+    setHistory((h) => ({ ...h, records: [...h.records, record] }));
+    setCurrentAttempt(null);
+    setViewing(record.attemptNo);
+  };
+
+  const remaining = current ? (current.startedAt + durationMs - now) / 1000 : 0;
 
   useEffect(() => {
-    if (startedAt && !submitted && remaining <= 0) setSubmitted(true);
-  }, [remaining, startedAt, submitted]);
+    if (current && remaining <= 0) finishAttempt(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remaining, current]);
 
-  const result = useMemo(() => {
-    let correct = 0;
-    let wrong = 0;
-    let skippedE = 0;
-    let blank = 0;
-    const bySubject = {};
-    for (const q of TEST.questions) {
-      const a = answers[q.id];
-      const subj = q.subject.split(" · ")[0];
-      bySubject[subj] = bySubject[subj] || { total: 0, correct: 0, wrong: 0 };
-      bySubject[subj].total += 1;
-      if (!a) blank += 1;
-      else if (a === "E") skippedE += 1;
-      else if (a === q.ans) {
-        correct += 1;
-        bySubject[subj].correct += 1;
-      } else {
-        wrong += 1;
-        bySubject[subj].wrong += 1;
-      }
+  const graded = useMemo(
+    () => history.records.map((r) => ({ rec: r, res: grade(r) })),
+    [history.records],
+  );
+
+  /* ═══════════════ Test in progress ═══════════════ */
+  if (current) {
+    const q = TEST.questions[qIndex - 1];
+    const chosen = current.answers[q.id];
+    const answeredCount = Object.values(current.answers).filter(Boolean).length;
+
+    const choose = (letter) =>
+      setCurrentAttempt((att) => ({ ...att, answers: { ...att.answers, [q.id]: letter } }));
+    const clear = () =>
+      setCurrentAttempt((att) => {
+        const answers = { ...att.answers };
+        delete answers[q.id];
+        return { ...att, answers };
+      });
+    const submit = () => {
+      const blanks = total - answeredCount;
+      const msg = blanks
+        ? `${blanks} question(s) are blank — each blank costs 1/3 mark (mark E to avoid this). Submit attempt #${current.attemptNo}?`
+        : `Submit attempt #${current.attemptNo}?`;
+      if (window.confirm(msg)) finishAttempt(false);
+    };
+
+    return (
+      <div className="bt-root">
+        <style>{styles}</style>
+        <div className="bt-topbar">
+          <span className="bt-topbar-title">
+            {TEST.title} · Attempt #{current.attemptNo}
+          </span>
+          <span className={`bt-timer${remaining < 600 ? " low" : ""}`}>⏱ {fmtClock(remaining)}</span>
+          <span className="bt-muted">Answered {answeredCount}/{total}</span>
+          <button className="bt-btn bt-primary" onClick={submit}>Submit</button>
+        </div>
+
+        <div className="bt-layout">
+          <div className="bt-card">
+            <div className="bt-qhead">
+              <span className="bt-qnum">Question {q.id} of {total}</span>
+              <span className="bt-tag">{q.subject}</span>
+            </div>
+            <p className="bt-qtext">{multiline(q.question)}</p>
+            <div className="bt-opts">
+              {[...q.options, "Question not attempted"].map((o, i) => {
+                const L = i < 4 ? LETTERS[i] : "E";
+                return (
+                  <button
+                    key={L}
+                    className={`bt-opt${chosen === L ? " selected" : ""}${L === "E" ? " e" : ""}`}
+                    onClick={() => choose(L)}
+                  >
+                    <span className="bt-opt-key">({L})</span>
+                    <span>{o}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="bt-nav">
+              <button className="bt-btn" disabled={qIndex === 1} onClick={() => goTo(qIndex - 1)}>
+                ← Previous
+              </button>
+              <button className="bt-btn" disabled={!chosen} onClick={clear}>
+                Clear response
+              </button>
+              <button className="bt-btn bt-primary" disabled={qIndex === total} onClick={() => goTo(qIndex + 1)}>
+                Next →
+              </button>
+            </div>
+          </div>
+
+          <aside className="bt-card bt-palette">
+            <div className="bt-legend">
+              <span><i className="sw answered" /> Answered</span>
+              <span><i className="sw e" /> (E)</span>
+              <span><i className="sw" /> Blank</span>
+            </div>
+            <div className="bt-grid">
+              {TEST.questions.map((x) => {
+                const a = current.answers[x.id];
+                const cls = !a ? "" : a === "E" ? " e" : " answered";
+                return (
+                  <button
+                    key={x.id}
+                    className={`bt-cell${cls}${x.id === qIndex ? " current" : ""}`}
+                    onClick={() => goTo(x.id)}
+                  >
+                    {x.id}
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+        </div>
+      </div>
+    );
+  }
+
+  /* ═══════════════ Analysis of one attempt ═══════════════ */
+  if (viewing != null) {
+    const idx = graded.findIndex((g) => g.rec.attemptNo === viewing);
+    if (idx !== -1) {
+      return (
+        <Analysis
+          graded={graded}
+          idx={idx}
+          onBack={() => setViewing(null)}
+          onNew={startAttempt}
+        />
+      );
     }
-    const score = correct - (wrong + blank) / 3;
-    return { correct, wrong, skippedE, blank, score, bySubject };
-  }, [answers]);
-
-  const answeredCount = Object.values(answers).filter(Boolean).length;
-
-  const choose = (qid, letter) => {
-    if (submitted) return;
-    setAnswers((prev) => ({ ...prev, [qid]: letter }));
-  };
-
-  const clear = (qid) => {
-    if (submitted) return;
-    setAnswers((prev) => {
-      const next = { ...prev };
-      delete next[qid];
-      return next;
-    });
-  };
-
-  const start = () => {
-    setStartedAt(Date.now());
-    setNow(Date.now());
-  };
-
-  const submit = () => {
-    const blanks = total - answeredCount;
-    const msg = blanks
-      ? `${blanks} question(s) are blank — each blank costs 1/3 mark (mark E to avoid this). Submit anyway?`
-      : "Submit the test?";
-    if (window.confirm(msg)) setSubmitted(true);
-  };
-
-  const restart = () => {
-    if (!window.confirm("Clear all answers and restart the test?")) return;
-    setAnswers({});
-    setStartedAt(null);
-    setSubmitted(false);
-    setCurrent(1);
-    setReviewFilter("all");
-  };
-
-  /* ───────────── Start screen ───────────── */
-  if (!startedAt) {
-    return (
-      <div className="bt-root">
-        <style>{styles}</style>
-        <div className="bt-card bt-intro">
-          <h2 className="bt-title">{TEST.title}</h2>
-          <p className="bt-sub">{TEST.subtitle}</p>
-          <ul className="bt-rules">
-            <li>Time: <b>{TEST.durationMin / 60} hours</b>. The test auto-submits when time runs out.</li>
-            <li>Each question has five responses. <b>(E) = "Question not attempted"</b>.</li>
-            <li>Correct: <b>+1</b>. Wrong: <b>−⅓</b>. Left blank (no circle): <b>−⅓</b>. (E): <b>0</b>.</li>
-            <li>Your progress is saved in this browser, so a refresh is safe.</li>
-            <li className="bt-warn">
-              The answer key was prepared without an official key. Questions tagged <b>verify</b> (mostly late-2026 current affairs) should be cross-checked.
-            </li>
-          </ul>
-          <button className="bt-btn bt-primary" onClick={start}>Start test</button>
-        </div>
-      </div>
-    );
   }
 
-  /* ───────────── Result + review ───────────── */
-  if (submitted) {
-    const list = TEST.questions.filter((q) => {
-      const a = answers[q.id];
-      if (reviewFilter === "wrong") return a && a !== "E" && a !== q.ans;
-      if (reviewFilter === "correct") return a === q.ans;
-      if (reviewFilter === "skipped") return !a || a === "E";
-      if (reviewFilter === "verify") return q.verify;
-      return true;
-    });
-    return (
-      <div className="bt-root">
-        <style>{styles}</style>
-        <div className="bt-card">
-          <div className="bt-result-head">
-            <div>
-              <h2 className="bt-title">Result</h2>
-              <p className="bt-sub">{TEST.title}</p>
-            </div>
-            <button className="bt-btn" onClick={restart}>Restart test</button>
-          </div>
-          <div className="bt-stats">
-            <div className="bt-stat"><span>Score</span><b>{result.score.toFixed(2)} / {total}</b></div>
-            <div className="bt-stat ok"><span>Correct</span><b>{result.correct}</b></div>
-            <div className="bt-stat bad"><span>Wrong</span><b>{result.wrong}</b></div>
-            <div className="bt-stat"><span>Marked (E)</span><b>{result.skippedE}</b></div>
-            <div className="bt-stat bad"><span>Blank</span><b>{result.blank}</b></div>
-            <div className="bt-stat">
-              <span>Accuracy</span>
-              <b>{result.correct + result.wrong ? Math.round((result.correct * 100) / (result.correct + result.wrong)) : 0}%</b>
-            </div>
-          </div>
-          <table className="bt-table">
-            <thead>
-              <tr><th>Subject</th><th>Qs</th><th>Correct</th><th>Wrong</th></tr>
-            </thead>
-            <tbody>
-              {Object.entries(result.bySubject).map(([s, v]) => (
-                <tr key={s}><td>{s}</td><td>{v.total}</td><td>{v.correct}</td><td>{v.wrong}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="bt-filters">
-          {[
-            ["all", "All"],
-            ["wrong", "Wrong"],
-            ["correct", "Correct"],
-            ["skipped", "Skipped / blank"],
-            ["verify", "Verify key"],
-          ].map(([k, label]) => (
-            <button
-              key={k}
-              className={`bt-chip${reviewFilter === k ? " active" : ""}`}
-              onClick={() => setReviewFilter(k)}
-            >
-              {label}
-            </button>
-          ))}
-          <span className="bt-count">{list.length} question(s)</span>
-        </div>
-
-        {list.map((q) => {
-          const a = answers[q.id];
-          const state = !a || a === "E" ? "skip" : a === q.ans ? "ok" : "bad";
-          return (
-            <div key={q.id} className={`bt-card bt-q bt-${state}`}>
-              <div className="bt-qhead">
-                <span className="bt-qnum">Q{q.id}</span>
-                <span className="bt-tag">{q.subject}</span>
-                {q.verify && <span className="bt-tag bt-tag-verify">verify</span>}
-                <span className="bt-yours">
-                  Your answer: <b>{a || "—"}</b> · Key: <b>{q.ans}</b>
-                </span>
-              </div>
-              <p className="bt-qtext">{multiline(q.question)}</p>
-              <div className="bt-opts">
-                {q.options.map((o, i) => {
-                  const L = LETTERS[i];
-                  const cls = L === q.ans ? " correct" : L === a ? " wrong" : "";
-                  return (
-                    <div key={L} className={`bt-opt static${cls}`}>
-                      <span className="bt-opt-key">({L})</span>
-                      <span>{o}</span>
-                    </div>
-                  );
-                })}
-              </div>
-              <p className="bt-expl">{q.explanation}</p>
-            </div>
-          );
-        })}
-      </div>
-    );
-  }
-
-  /* ───────────── Test in progress ───────────── */
-  const q = TEST.questions[current - 1];
-  const chosen = answers[q.id];
-  const low = remaining < 10 * 60;
+  /* ═══════════════ Dashboard ═══════════════ */
+  const best = graded.reduce((m, g) => Math.max(m, g.res.score), -Infinity);
+  const avg = graded.length ? graded.reduce((s, g) => s + g.res.score, 0) / graded.length : 0;
+  const abandoned = history.attemptsStarted - history.records.length;
 
   return (
     <div className="bt-root">
       <style>{styles}</style>
-      <div className="bt-topbar">
-        <span className="bt-topbar-title">{TEST.title}</span>
-        <span className={`bt-timer${low ? " low" : ""}`}>⏱ {fmtTime(remaining)}</span>
-        <span className="bt-progress">Answered {answeredCount}/{total}</span>
-        <button className="bt-btn bt-primary" onClick={submit}>Submit</button>
+      <div className="bt-card">
+        <h2 className="bt-title">{TEST.title}</h2>
+        <p className="bt-sub">{TEST.subtitle}</p>
+        <ul className="bt-rules">
+          <li>Time: <b>{TEST.durationMin / 60} hours</b>. The test submits itself when time runs out.</li>
+          <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>−⅓</b> · (E) "Question not attempted" <b>0</b>.</li>
+          <li>Every attempt is recorded permanently and cannot be reset. Starting a test counts as an attempt even if you leave it without submitting.</li>
+          <li className="bt-warn">
+            The answer key is self-prepared, not official. Questions tagged <b>verify</b> are mostly late-2026 current affairs and should be cross-checked.
+          </li>
+        </ul>
+        <button className="bt-btn bt-primary" onClick={startAttempt}>
+          Start attempt #{history.attemptsStarted + 1}
+        </button>
       </div>
 
-      <div className="bt-layout">
-        <div className="bt-card bt-q">
-          <div className="bt-qhead">
-            <span className="bt-qnum">Question {q.id} of {total}</span>
-            <span className="bt-tag">{q.subject}</span>
+      <div className="bt-card">
+        <h3 className="bt-h3">Attempt history</h3>
+        <div className="bt-stats">
+          <Stat label="Attempts" value={history.attemptsStarted} />
+          <Stat label="Submitted" value={history.records.length} />
+          <Stat label="Not submitted" value={abandoned} />
+          <Stat label="Best score" value={graded.length ? best.toFixed(2) : "—"} tone="ok" />
+          <Stat label="Average score" value={graded.length ? avg.toFixed(2) : "—"} />
+        </div>
+        {graded.length === 0 ? (
+          <p className="bt-muted">No submitted attempts yet.</p>
+        ) : (
+          <>
+            <ScoreTrend graded={graded} />
+            <table className="bt-table">
+              <thead>
+                <tr>
+                  <th>#</th><th>Date</th><th>Score</th><th>Correct</th><th>Wrong</th>
+                  <th>(E)</th><th>Blank</th><th>Accuracy</th><th>Time</th><th />
+                </tr>
+              </thead>
+              <tbody>
+                {[...graded].reverse().map(({ rec, res }) => (
+                  <tr key={rec.attemptNo}>
+                    <td>{rec.attemptNo}</td>
+                    <td className="left">{fmtDate(rec.submittedAt)}{rec.autoSubmitted ? " (time up)" : ""}</td>
+                    <td><b>{res.score.toFixed(2)}</b></td>
+                    <td className="ok">{res.correct}</td>
+                    <td className="bad">{res.wrong}</td>
+                    <td>{res.e}</td>
+                    <td>{res.blank}</td>
+                    <td>{res.accuracy.toFixed(0)}%</td>
+                    <td>{fmtDur(res.duration)}</td>
+                    <td>
+                      <button className="bt-link" onClick={() => setViewing(rec.attemptNo)}>
+                        Analysis →
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Stat({ label, value, tone }) {
+  return (
+    <div className={`bt-stat${tone ? " " + tone : ""}`}>
+      <span>{label}</span>
+      <b>{value}</b>
+    </div>
+  );
+}
+
+function ScoreTrend({ graded, highlight }) {
+  if (graded.length < 2) return null;
+  const max = TEST.questions.length;
+  return (
+    <div className="bt-trend" aria-label="Score by attempt">
+      {graded.map(({ rec, res }) => {
+        const h = Math.max(2, (Math.max(0, res.score) / max) * 100);
+        return (
+          <div key={rec.attemptNo} className="bt-trend-col" title={`Attempt #${rec.attemptNo}: ${res.score.toFixed(2)}`}>
+            <span className="bt-trend-val">{res.score.toFixed(0)}</span>
+            <div className={`bt-trend-bar${rec.attemptNo === highlight ? " hl" : ""}`} style={{ height: `${h}%` }} />
+            <span className="bt-trend-lbl">#{rec.attemptNo}</span>
           </div>
-          <p className="bt-qtext">{multiline(q.question)}</p>
-          <div className="bt-opts">
-            {[...q.options, "Question not attempted"].map((o, i) => {
-              const L = i < 4 ? LETTERS[i] : "E";
-              return (
-                <button
-                  key={L}
-                  className={`bt-opt${chosen === L ? " selected" : ""}${L === "E" ? " e" : ""}`}
-                  onClick={() => choose(q.id, L)}
-                >
-                  <span className="bt-opt-key">({L})</span>
-                  <span>{o}</span>
-                </button>
-              );
-            })}
+        );
+      })}
+    </div>
+  );
+}
+
+function Analysis({ graded, idx, onBack, onNew }) {
+  const { rec, res } = graded[idx];
+  const prev = idx > 0 ? graded[idx - 1] : null;
+  const [filter, setFilter] = useState("all");
+  const [subject, setSubject] = useState("all");
+  const listRef = useRef(null);
+  const subjOf = (q) => q.subject.split(" · ")[0];
+  const pickSubject = (s) => {
+    setSubject(s);
+    listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const delta = prev ? res.score - prev.res.score : null;
+
+  const slowest = useMemo(
+    () =>
+      TEST.questions
+        .map((q) => ({ q, t: rec.times?.[q.id] || 0 }))
+        .filter((x) => x.t > 0)
+        .sort((a, b) => b.t - a.t)
+        .slice(0, 5),
+    [rec],
+  );
+
+  // How each question went in the other attempts, oldest first.
+  const otherAttempts = graded.filter((_, i) => i !== idx);
+
+  const changed = prev
+    ? TEST.questions.reduce(
+        (acc, q) => {
+          const before = outcome(q, prev.rec.answers[q.id]);
+          const now = outcome(q, rec.answers[q.id]);
+          if (before !== "ok" && now === "ok") acc.fixed += 1;
+          if (before === "ok" && now !== "ok") acc.lost += 1;
+          return acc;
+        },
+        { fixed: 0, lost: 0 },
+      )
+    : null;
+
+  const filters = [
+    ["all", "All"],
+    ["bad", "Wrong"],
+    ["ok", "Correct"],
+    ["skip", "Skipped / blank"],
+    ["repeat", "Wrong in another attempt too"],
+    ["verify", "Verify key"],
+  ];
+
+  const list = TEST.questions.filter((q) => {
+    if (subject !== "all" && subjOf(q) !== subject) return false;
+    const o = outcome(q, rec.answers[q.id]);
+    if (filter === "bad") return o === "bad";
+    if (filter === "ok") return o === "ok";
+    if (filter === "skip") return o === "e" || o === "blank";
+    if (filter === "verify") return q.verify;
+    if (filter === "repeat")
+      return o === "bad" && otherAttempts.some((g) => outcome(q, g.rec.answers[q.id]) === "bad");
+    return true;
+  });
+
+  const subjects = Object.entries(res.bySubject).sort(
+    (a, b) => a[1].marks / a[1].total - b[1].marks / b[1].total,
+  );
+  const sel = subject !== "all" ? res.bySubject[subject] : null;
+
+  return (
+    <div className="bt-root">
+      <style>{styles}</style>
+      <div className="bt-card">
+        <div className="bt-result-head">
+          <div>
+            <h2 className="bt-title">Attempt #{rec.attemptNo} · Solution analysis</h2>
+            <p className="bt-sub">
+              Submitted {fmtDate(rec.submittedAt)}
+              {rec.autoSubmitted ? " (auto-submitted when time ran out)" : ""} · Time taken {fmtDur(res.duration)}
+            </p>
           </div>
-          <div className="bt-nav">
-            <button className="bt-btn" disabled={current === 1} onClick={() => setCurrent(current - 1)}>
-              ← Previous
-            </button>
-            <button className="bt-btn" disabled={!chosen} onClick={() => clear(q.id)}>
-              Clear response
-            </button>
-            <button className="bt-btn bt-primary" disabled={current === total} onClick={() => setCurrent(current + 1)}>
-              Next →
-            </button>
+          <div className="bt-actions">
+            <button className="bt-btn" onClick={onBack}>← All attempts</button>
+            <button className="bt-btn bt-primary" onClick={onNew}>Start new attempt</button>
           </div>
         </div>
 
-        <aside className="bt-card bt-palette">
-          <div className="bt-legend">
-            <span><i className="sw answered" /> Answered</span>
-            <span><i className="sw e" /> (E)</span>
-            <span><i className="sw" /> Blank</span>
-          </div>
-          <div className="bt-grid">
-            {TEST.questions.map((x) => {
-              const a = answers[x.id];
-              const cls = !a ? "" : a === "E" ? " e" : " answered";
+        <div className="bt-stats">
+          <Stat label="Score" value={`${res.score.toFixed(2)} / ${TEST.questions.length}`} />
+          <Stat label="Correct (+1 each)" value={res.correct} tone="ok" />
+          <Stat label="Wrong (−⅓ each)" value={res.wrong} tone="bad" />
+          <Stat label="Marked (E)" value={res.e} />
+          <Stat label="Blank (−⅓ each)" value={res.blank} tone={res.blank ? "bad" : undefined} />
+          <Stat label="Accuracy" value={`${res.accuracy.toFixed(1)}%`} />
+          <Stat label="Marks lost to penalty" value={res.penalty.toFixed(2)} tone="bad" />
+          {delta != null && (
+            <Stat
+              label={`vs attempt #${prev.rec.attemptNo}`}
+              value={`${delta >= 0 ? "+" : ""}${delta.toFixed(2)}`}
+              tone={delta >= 0 ? "ok" : "bad"}
+            />
+          )}
+        </div>
+
+        {changed && (
+          <p className="bt-muted">
+            Compared with attempt #{prev.rec.attemptNo}: <b className="ok">{changed.fixed}</b> question(s) newly correct,{" "}
+            <b className="bad">{changed.lost}</b> question(s) that were correct before are now wrong or skipped.
+          </p>
+        )}
+
+        <ScoreTrend graded={graded} highlight={rec.attemptNo} />
+      </div>
+
+      <div className="bt-card">
+        <h3 className="bt-h3">Subject-wise marks (weakest first)</h3>
+        <p className="bt-muted bt-note">
+          Marks per subject use the paper's rule: +1 correct, −⅓ wrong, −⅓ blank, 0 for (E). Click a subject to see its questions.
+        </p>
+        <table className="bt-table">
+          <thead>
+            <tr>
+              <th className="left">Subject</th><th>Qs</th><th>Correct</th><th>Wrong</th>
+              <th>(E)</th><th>Blank</th><th>Accuracy</th><th>Penalty</th><th>Marks</th><th>%</th><th>Time</th>
+            </tr>
+          </thead>
+          <tbody>
+            {subjects.map(([s, v]) => {
+              const att = v.correct + v.wrong;
               return (
-                <button
-                  key={x.id}
-                  className={`bt-cell${cls}${x.id === current ? " current" : ""}`}
-                  onClick={() => setCurrent(x.id)}
+                <tr
+                  key={s}
+                  className={`bt-row-click${subject === s ? " active" : ""}`}
+                  onClick={() => pickSubject(s)}
+                  title={`Show ${s} questions`}
                 >
-                  {x.id}
-                </button>
+                  <td className="left">{s}</td>
+                  <td>{v.total}</td>
+                  <td className="ok">{v.correct}</td>
+                  <td className="bad">{v.wrong}</td>
+                  <td>{v.e}</td>
+                  <td>{v.blank}</td>
+                  <td>{att ? `${Math.round((v.correct * 100) / att)}%` : "—"}</td>
+                  <td className="bad">{v.penalty ? `−${v.penalty.toFixed(2)}` : "0"}</td>
+                  <td><b>{v.marks.toFixed(2)}</b> / {v.total}</td>
+                  <td>{Math.round((Math.max(0, v.marks) * 100) / v.total)}%</td>
+                  <td>{v.time ? fmtDur(v.time) : "—"}</td>
+                </tr>
               );
             })}
-          </div>
-        </aside>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td className="left"><b>Total</b></td>
+              <td>{TEST.questions.length}</td>
+              <td className="ok">{res.correct}</td>
+              <td className="bad">{res.wrong}</td>
+              <td>{res.e}</td>
+              <td>{res.blank}</td>
+              <td>{res.accuracy.toFixed(0)}%</td>
+              <td className="bad">{res.penalty ? `−${res.penalty.toFixed(2)}` : "0"}</td>
+              <td><b>{res.score.toFixed(2)}</b> / {TEST.questions.length}</td>
+              <td>{Math.round((Math.max(0, res.score) * 100) / TEST.questions.length)}%</td>
+              <td>{fmtDur(res.duration)}</td>
+            </tr>
+          </tfoot>
+        </table>
+        {slowest.length > 0 && (
+          <p className="bt-muted">
+            Most time spent on:{" "}
+            {slowest.map(({ q, t }, i) => (
+              <React.Fragment key={q.id}>
+                {i > 0 && ", "}Q{q.id} ({fmtDur(t)}, {outcome(q, rec.answers[q.id]) === "ok" ? "correct" : "not correct"})
+              </React.Fragment>
+            ))}
+          </p>
+        )}
       </div>
+
+      <div className="bt-filters bt-subjects" ref={listRef}>
+        <span className="bt-filter-lbl">Subject</span>
+        <button className={`bt-chip${subject === "all" ? " active" : ""}`} onClick={() => setSubject("all")}>
+          All · {res.score.toFixed(2)}/{TEST.questions.length}
+        </button>
+        {Object.entries(res.bySubject).map(([s, v]) => (
+          <button key={s} className={`bt-chip${subject === s ? " active" : ""}`} onClick={() => setSubject(s)}>
+            {s} · {v.marks.toFixed(2)}/{v.total}
+          </button>
+        ))}
+      </div>
+
+      {sel && (
+        <div className="bt-card bt-subj-summary">
+          <b>{subject}</b>: {sel.marks.toFixed(2)} / {sel.total} marks · <span className="ok">{sel.correct} correct</span> ·{" "}
+          <span className="bad">{sel.wrong} wrong</span> · {sel.e} marked (E) · {sel.blank} blank
+          {sel.time ? ` · ${fmtDur(sel.time)} spent` : ""}
+        </div>
+      )}
+
+      <div className="bt-filters">
+        <span className="bt-filter-lbl">Show</span>
+        {filters.map(([k, label]) => (
+          <button key={k} className={`bt-chip${filter === k ? " active" : ""}`} onClick={() => setFilter(k)}>
+            {label}
+          </button>
+        ))}
+        <span className="bt-muted bt-count">{list.length} question(s)</span>
+      </div>
+
+      {list.map((q) => {
+        const a = rec.answers[q.id];
+        const o = outcome(q, a);
+        const t = rec.times?.[q.id];
+        return (
+          <div key={q.id} className={`bt-card bt-q bt-${o}`}>
+            <div className="bt-qhead">
+              <span className="bt-qnum">Q{q.id}</span>
+              <span className="bt-tag">{q.subject}</span>
+              {q.verify && <span className="bt-tag bt-tag-verify">verify</span>}
+              <span className="bt-yours">
+                Your answer: <b>{a || "blank"}</b> · Key: <b>{q.ans}</b>
+                {" · "}
+                <b className={o === "ok" ? "ok" : o === "bad" || o === "blank" ? "bad" : ""}>
+                  {o === "ok" ? "+1" : o === "e" ? "0" : "−⅓"}
+                </b>
+                {t ? ` · ${fmtDur(t)}` : ""}
+              </span>
+            </div>
+            <p className="bt-qtext">{multiline(q.question)}</p>
+            <div className="bt-opts">
+              {q.options.map((opt, i) => {
+                const L = LETTERS[i];
+                const cls = L === q.ans ? " correct" : L === a ? " wrong" : "";
+                return (
+                  <div key={L} className={`bt-opt static${cls}`}>
+                    <span className="bt-opt-key">({L})</span>
+                    <span>{opt}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="bt-expl">
+              <b>Solution:</b> {q.explanation}
+              {otherAttempts.length > 0 && (
+                <div className="bt-qhist">
+                  Other attempts:{" "}
+                  {otherAttempts.map((g) => {
+                    const oo = outcome(q, g.rec.answers[q.id]);
+                    return (
+                      <span key={g.rec.attemptNo} className={`bt-pill ${oo}`} title={`Answer: ${g.rec.answers[q.id] || "blank"}`}>
+                        #{g.rec.attemptNo} {oo === "ok" ? "✓" : oo === "bad" ? "✗" : "–"}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -344,8 +685,10 @@ const styles = `
 .bt-root *{box-sizing:border-box}
 .bt-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:14px}
 .bt-title{margin:0 0 4px;font-size:22px}
+.bt-h3{margin:0 0 12px;font-size:17px}
 .bt-sub{margin:0;color:var(--muted);font-size:14px}
-.bt-intro{max-width:700px;margin:24px auto}
+.bt-muted{color:var(--muted);font-size:14px}
+.ok{color:var(--ok)} .bad{color:var(--bad)}
 .bt-rules{padding-left:20px;margin:16px 0 20px}
 .bt-rules li{margin-bottom:6px}
 .bt-warn{color:var(--warn)}
@@ -354,12 +697,13 @@ const styles = `
 .bt-btn:disabled{opacity:.4;cursor:default}
 .bt-primary{background:var(--primary);border-color:var(--primary);color:#fff}
 .bt-primary:hover:not(:disabled){color:#fff;filter:brightness(1.1)}
+.bt-link{border:0;background:none;color:var(--primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer;padding:0}
+.bt-actions{display:flex;gap:8px;flex-wrap:wrap}
 
 .bt-topbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 16px;margin-bottom:14px}
 .bt-topbar-title{font-weight:700;flex:1}
 .bt-timer{font-variant-numeric:tabular-nums;font-weight:700}
 .bt-timer.low{color:var(--bad)}
-.bt-progress{color:var(--muted);font-size:14px}
 
 .bt-layout{display:grid;grid-template-columns:1fr 300px;gap:14px;align-items:start}
 @media (max-width:860px){.bt-layout{grid-template-columns:1fr}}
@@ -390,23 +734,44 @@ const styles = `
 .bt-cell.e{background:var(--warn-bg);border-color:var(--warn)}
 .bt-cell.current{outline:2px solid var(--primary);outline-offset:1px}
 
-.bt-result-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px}
-.bt-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px}
+.bt-result-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.bt-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
 .bt-stat{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column}
 .bt-stat span{font-size:12px;color:var(--muted)}
 .bt-stat b{font-size:20px;font-variant-numeric:tabular-nums}
 .bt-stat.ok b{color:var(--ok)}
 .bt-stat.bad b{color:var(--bad)}
 .bt-table{width:100%;border-collapse:collapse;font-size:14px}
-.bt-table th,.bt-table td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
-.bt-table td:not(:first-child),.bt-table th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.bt-table th,.bt-table td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.bt-table th{font-size:12px;color:var(--muted);font-weight:600}
+.bt-table .left,.bt-table th:first-child,.bt-table td:first-child{text-align:left}
+
+.bt-trend{display:flex;align-items:flex-end;gap:8px;height:130px;padding:6px 0 0;margin-bottom:14px;border-bottom:1px solid var(--line);overflow-x:auto}
+.bt-trend-col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:34px}
+.bt-trend-bar{width:22px;background:#b8c6e6;border-radius:4px 4px 0 0}
+.bt-trend-bar.hl{background:var(--primary)}
+.bt-trend-val{font-size:11px;color:var(--muted)}
+.bt-trend-lbl{font-size:11px;color:var(--muted);margin-top:2px}
+
+.bt-note{margin:-6px 0 10px;font-size:13px}
+.bt-row-click{cursor:pointer}
+.bt-row-click:hover td{background:var(--primary-soft)}
+.bt-row-click.active td{background:var(--primary-soft);font-weight:600}
+.bt-table tfoot td{border-top:2px solid var(--line);border-bottom:0}
+.bt-filter-lbl{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;min-width:58px}
+.bt-subjects{scroll-margin-top:12px}
+.bt-subj-summary{padding:10px 16px;font-size:14px}
 .bt-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .bt-chip{font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
 .bt-chip.active{background:var(--primary);border-color:var(--primary);color:#fff}
-.bt-count{color:var(--muted);font-size:13px;margin-left:auto}
+.bt-count{margin-left:auto}
 .bt-q.bt-ok{border-left:4px solid var(--ok)}
 .bt-q.bt-bad{border-left:4px solid var(--bad)}
-.bt-q.bt-skip{border-left:4px solid var(--line)}
+.bt-q.bt-e,.bt-q.bt-blank{border-left:4px solid var(--line)}
 .bt-yours{margin-left:auto;font-size:13px;color:var(--muted)}
 .bt-expl{margin:12px 0 0;padding-top:10px;border-top:1px dashed var(--line);font-size:14px;color:var(--muted)}
+.bt-qhist{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.bt-pill{font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line)}
+.bt-pill.ok{color:var(--ok);border-color:var(--ok);background:var(--ok-bg)}
+.bt-pill.bad{color:var(--bad);border-color:var(--bad);background:var(--bad-bg)}
 `;
