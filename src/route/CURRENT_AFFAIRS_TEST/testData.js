@@ -421,21 +421,29 @@ const RAW = [
     "The final was in New Jersey, USA."],
 ];
 
+/**
+ * Shuffled running order, as question numbers of the original paper. Saved attempts
+ * are keyed by `id` (the paper's number), so this order can change without
+ * affecting them; `no` is the number shown on screen.
+ */
+const ORDER = [
+  98, 28, 51, 97, 47, 1, 21, 64, 6, 43, 7, 87, 13, 91, 50, 36, 57, 84, 42, 31,
+  79, 39, 11, 94, 89, 71, 61, 18, 62, 46, 34, 8, 60, 15, 26, 69, 93, 85, 66, 78,
+  56, 52, 5, 25, 74, 55, 53, 83, 72, 14, 86, 100, 22, 37, 75, 27, 68, 20, 32, 76,
+  16, 23, 73, 67, 81, 63, 96, 92, 35, 33, 54, 3, 65, 41, 12, 38, 58, 9, 2, 59,
+  29, 4, 49, 82, 19, 30, 44, 17, 99, 88, 40, 48, 80, 70, 90, 45, 24, 95, 77, 10,
+];
+
 export const TEST = {
   id: "bpsc72-ca01",
   title: "BPSC 72nd CCE (Pre) · Current Affairs Test",
   subtitle: "Current Affairs 2025–26 · 100 questions · 100 marks",
   durationMin: 80,
   keyNote: "Facts are as known on 26 December 2026.",
-  questions: RAW.map(([subject, question, options, ans, explanation, verify], i) => ({
-    id: i + 1,
-    subject,
-    question,
-    options,
-    ans,
-    explanation,
-    verify: !!verify,
-  })),
+  questions: ORDER.map((id, i) => {
+    const [subject, question, options, ans, explanation, verify] = RAW[id - 1];
+    return { id, no: i + 1, subject, question, options, ans, explanation, verify: !!verify };
+  }),
 };
 
 export default TEST;

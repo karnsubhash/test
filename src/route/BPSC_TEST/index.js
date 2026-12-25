@@ -98,6 +98,9 @@ const multiline = (text) =>
       </React.Fragment>
     ));
 
+/** Number shown on screen; differs from the stored `id` when a test is shuffled. */
+const numOf = (q) => q.no ?? q.id;
+
 const outcome = (q, a) => (!a ? "blank" : a === "E" ? "e" : a === q.ans ? "ok" : "bad");
 
 /** Grades a stored record against the current answer key. */
@@ -197,11 +200,11 @@ export function MockTest({ test: TEST }) {
     !att || spent <= 0
       ? att
       : { ...att, times: { ...att.times, [qid]: (att.times?.[qid] || 0) + spent } };
-  const withTimeLogged = (att) => addTime(att, qIndex, takeElapsed());
+  const withTimeLogged = (att) => addTime(att, TEST.questions[qIndex - 1].id, takeElapsed());
 
   const goTo = (n) => {
     const spent = takeElapsed();
-    const qid = qIndex;
+    const qid = TEST.questions[qIndex - 1].id;
     setCurrentAttempt((att) => addTime(att, qid, spent));
     setQIndex(n);
   };
@@ -298,13 +301,13 @@ export function MockTest({ test: TEST }) {
                 return (
                   <button
                     key={x.id}
-                    className={`bt-cell${cls}${x.id === qIndex ? " current" : ""}`}
+                    className={`bt-cell${cls}${numOf(x) === qIndex ? " current" : ""}`}
                     onClick={() => {
-                      goTo(x.id);
+                      goTo(numOf(x));
                       setDrawerOpen(false);
                     }}
                   >
-                    {x.id}
+                    {numOf(x)}
                   </button>
                 );
               })}
@@ -344,7 +347,7 @@ export function MockTest({ test: TEST }) {
             onTouchCancel={() => (touchStart.current = null)}
           >
             <div className="bt-qhead">
-              <span className="bt-qnum">Question {q.id} of {total}</span>
+              <span className="bt-qnum">Question {numOf(q)} of {total}</span>
               <span className="bt-swipe-hint">← swipe →</span>
               <span className="bt-tag">{q.subject}</span>
             </div>
@@ -761,7 +764,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
             Most time spent on:{" "}
             {slowest.map(({ q, t }, i) => (
               <React.Fragment key={q.id}>
-                {i > 0 && ", "}Q{q.id} ({fmtDur(t)}, {outcome(q, rec.answers[q.id]) === "ok" ? "correct" : "not correct"})
+                {i > 0 && ", "}Q{numOf(q)} ({fmtDur(t)}, {outcome(q, rec.answers[q.id]) === "ok" ? "correct" : "not correct"})
               </React.Fragment>
             ))}
           </p>
@@ -805,7 +808,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
         return (
           <div key={q.id} className={`bt-card bt-q bt-${o}`}>
             <div className="bt-qhead">
-              <span className="bt-qnum">Q{q.id}</span>
+              <span className="bt-qnum">Q{numOf(q)}</span>
               <span className="bt-tag">{q.subject}</span>
               {q.verify && <span className="bt-tag bt-tag-verify">verify</span>}
               <span className="bt-yours">
