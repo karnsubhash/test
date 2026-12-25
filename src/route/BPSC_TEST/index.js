@@ -1,31 +1,34 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import TEST from "./testData";
+import BPSC_MOCK from "./testData";
 
 /**
- * BPSC Test — timed mock test in BPSC CCE (Pre) format, with permanent
- * attempt history and per-attempt solution analysis.
+ * Timed mock test in BPSC CCE (Pre) format, with permanent attempt history and
+ * per-attempt solution analysis. `MockTest` renders any test object shaped like
+ * the one in testData.js; the default export is the "BPSC Test" tab.
  *
  * Marking (as printed on the booklet):
  *   correct +1 · wrong −1/3 · (E) 0 · left blank −1/3
  *
- * Storage (localStorage):
- *   HISTORY_KEY  { attemptsStarted, records: [ { attemptNo, startedAt, submittedAt,
+ * Storage (localStorage), kept separately for each test id — see storageKeys():
+ *   history  { attemptsStarted, records: [ { attemptNo, startedAt, submittedAt,
  *                  autoSubmitted, answers, times } ] }
  *                There is no reset. A single attempt can be deleted only after typing
  *                a password (today's date as DDMMYYYY, browser local time) in a modal;
  *                `deleted` counts those, and the attempt counter never goes down.
  *                or delete control. Starting a test counts as an attempt even if it
  *                is never submitted.
- *   CURRENT_KEY  the in-progress attempt { attemptNo, startedAt, answers, times }
+ *   current  the in-progress attempt { attemptNo, startedAt, answers, times }
  *
  * Scores are recomputed from the stored answers each time they are shown, so a
  * correction to the answer key in testData.js re-grades old attempts too.
  */
 
 const LETTERS = ["A", "B", "C", "D"];
-const HISTORY_KEY = `bpsc-test-${TEST.id}-history-v1`;
-const CURRENT_KEY = `bpsc-test-${TEST.id}-current-v1`;
-const LEGACY_KEY = `bpsc-test-${TEST.id}-v1`;
+const storageKeys = (id) => ({
+  HISTORY_KEY: `bpsc-test-${id}-history-v1`,
+  CURRENT_KEY: `bpsc-test-${id}-current-v1`,
+  LEGACY_KEY: `bpsc-test-${id}-v1`,
+});
 
 const read = (key) => {
   try {
@@ -35,7 +38,8 @@ const read = (key) => {
   }
 };
 
-const loadHistory = () => {
+const loadHistory = (testId) => {
+  const { HISTORY_KEY, LEGACY_KEY } = storageKeys(testId);
   const h = read(HISTORY_KEY) || { attemptsStarted: 0, records: [] };
   h.deleted = h.deleted || 0;
   // One-time migration from the earlier single-attempt version.
@@ -97,7 +101,7 @@ const multiline = (text) =>
 const outcome = (q, a) => (!a ? "blank" : a === "E" ? "e" : a === q.ans ? "ok" : "bad");
 
 /** Grades a stored record against the current answer key. */
-const grade = (rec) => {
+const grade = (TEST, rec) => {
   let correct = 0;
   let wrong = 0;
   let e = 0;
@@ -133,7 +137,12 @@ const grade = (rec) => {
 };
 
 export default function BpscTest() {
-  const [history, setHistory] = useState(loadHistory);
+  return <MockTest test={BPSC_MOCK} />;
+}
+
+export function MockTest({ test: TEST }) {
+  const { HISTORY_KEY, CURRENT_KEY } = storageKeys(TEST.id);
+  const [history, setHistory] = useState(() => loadHistory(TEST.id));
   const [current, setCurrentAttempt] = useState(() => read(CURRENT_KEY));
   const [qIndex, setQIndex] = useState(1);
   const [now, setNow] = useState(Date.now());
@@ -164,12 +173,12 @@ export default function BpscTest() {
 
   useEffect(() => {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-  }, [history]);
+  }, [history, HISTORY_KEY]);
 
   useEffect(() => {
     if (current) localStorage.setItem(CURRENT_KEY, JSON.stringify(current));
     else localStorage.removeItem(CURRENT_KEY);
-  }, [current]);
+  }, [current, CURRENT_KEY]);
 
   useEffect(() => {
     if (!current) return undefined;
@@ -225,8 +234,8 @@ export default function BpscTest() {
   }, [remaining, current]);
 
   const graded = useMemo(
-    () => history.records.map((r) => ({ rec: r, res: grade(r) })),
-    [history.records],
+    () => history.records.map((r) => ({ rec: r, res: grade(TEST, r) })),
+    [TEST, history.records],
   );
 
   /* ═══════════════ Test in progress ═══════════════ */
@@ -419,6 +428,7 @@ export default function BpscTest() {
       return (
         <>
           <Analysis
+            TEST={TEST}
             graded={graded}
             idx={idx}
             onBack={() => setViewing(null)}
@@ -443,11 +453,11 @@ export default function BpscTest() {
         <h2 className="bt-title">{TEST.title}</h2>
         <p className="bt-sub">{TEST.subtitle}</p>
         <ul className="bt-rules">
-          <li>Time: <b>{TEST.durationMin / 60} hours</b>. The test submits itself when time runs out.</li>
+          <li>Time: <b>{TEST.durationMin % 60 ? `${TEST.durationMin} minutes` : `${TEST.durationMin / 60} hours`}</b>. The test submits itself when time runs out.</li>
           <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>−⅓</b> · (E) "Question not attempted" <b>0</b>.</li>
           <li>Every attempt is recorded and the attempt count can never be reset. Starting a test counts as an attempt even if you leave it without submitting. A single attempt can be deleted with the password.</li>
           <li className="bt-warn">
-            The answer key is self-prepared, not official. Questions tagged <b>verify</b> are mostly late-2026 current affairs and should be cross-checked.
+            The answer key is self-prepared, not official.{TEST.keyNote ? ` ${TEST.keyNote}` : ""} Questions tagged <b>verify</b> are mostly late-2026 current affairs and should be cross-checked.
           </li>
         </ul>
         <button className="bt-btn bt-primary" onClick={startAttempt}>
@@ -469,7 +479,7 @@ export default function BpscTest() {
           <p className="bt-muted">No submitted attempts yet.</p>
         ) : (
           <>
-            <ScoreTrend graded={graded} />
+            <ScoreTrend graded={graded} max={total} />
             <table className="bt-table bt-history">
               <thead>
                 <tr>
@@ -522,9 +532,8 @@ function Stat({ label, value, tone }) {
   );
 }
 
-function ScoreTrend({ graded, highlight }) {
+function ScoreTrend({ graded, max, highlight }) {
   if (graded.length < 2) return null;
-  const max = TEST.questions.length;
   return (
     <div className="bt-trend" aria-label="Score by attempt">
       {graded.map(({ rec, res }) => {
@@ -580,7 +589,7 @@ function DeleteModal({ onCancel, onConfirm }) {
   );
 }
 
-function Analysis({ graded, idx, onBack, onNew, onDelete }) {
+function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
   const { rec, res } = graded[idx];
   const prev = idx > 0 ? graded[idx - 1] : null;
   const [filter, setFilter] = useState("all");
@@ -601,7 +610,7 @@ function Analysis({ graded, idx, onBack, onNew, onDelete }) {
         .filter((x) => x.t > 0)
         .sort((a, b) => b.t - a.t)
         .slice(0, 5),
-    [rec],
+    [TEST, rec],
   );
 
   // How each question went in the other attempts, oldest first.
@@ -689,7 +698,7 @@ function Analysis({ graded, idx, onBack, onNew, onDelete }) {
           </p>
         )}
 
-        <ScoreTrend graded={graded} highlight={rec.attemptNo} />
+        <ScoreTrend graded={graded} max={TEST.questions.length} highlight={rec.attemptNo} />
       </div>
 
       <div className="bt-card">
