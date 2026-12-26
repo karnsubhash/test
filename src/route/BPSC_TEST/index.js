@@ -146,21 +146,26 @@ const BPSC_MOCKS = [MOCK_03, MOCK_02];
 const SELECTED_KEY = "bpsc-test-selected-v1";
 
 /** An unfinished attempt wins, then the last paper picked, then the newest one. */
-const initialMockId = () => {
-  const running = BPSC_MOCKS.find((t) => read(storageKeys(t.id).CURRENT_KEY));
-  const saved = BPSC_MOCKS.find((t) => t.id === read(SELECTED_KEY));
-  return (running || saved || BPSC_MOCKS[0]).id;
+const initialMockId = (tests, selectedKey) => {
+  const running = tests.find((t) => read(storageKeys(t.id).CURRENT_KEY));
+  const saved = tests.find((t) => t.id === read(selectedKey));
+  return (running || saved || tests[0]).id;
 };
 
 export default function BpscTest() {
-  const [testId, setTestId] = useState(initialMockId);
+  return <MockTestTab tests={BPSC_MOCKS} selectedKey={SELECTED_KEY} />;
+}
+
+/** A tab with several papers; `selectedKey` is where the last paper picked is stored. */
+export function MockTestTab({ tests, selectedKey }) {
+  const [testId, setTestId] = useState(() => initialMockId(tests, selectedKey));
   const pick = (id) => {
-    localStorage.setItem(SELECTED_KEY, JSON.stringify(id));
+    localStorage.setItem(selectedKey, JSON.stringify(id));
     setTestId(id);
   };
   const picker = (
     <div className="bt-picker" role="group" aria-label="Choose a mock test">
-      {BPSC_MOCKS.map((t) => (
+      {tests.map((t) => (
         <button
           key={t.id}
           className={`bt-btn${t.id === testId ? " bt-primary" : ""}`}
@@ -173,7 +178,7 @@ export default function BpscTest() {
     </div>
   );
   // `key` remounts MockTest so one paper's state never leaks into another's storage.
-  return <MockTest key={testId} test={BPSC_MOCKS.find((t) => t.id === testId)} picker={picker} />;
+  return <MockTest key={testId} test={tests.find((t) => t.id === testId)} picker={picker} />;
 }
 
 /** `picker` is optional and shown only on the dashboard, never during a test. */
