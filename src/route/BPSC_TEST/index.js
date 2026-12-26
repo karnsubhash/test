@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import BPSC_MOCK from "./testData";
+import MOCK_02 from "./testData";
+import MOCK_03 from "./testData03";
 
 /**
  * Timed mock test in BPSC CCE (Pre) format, with permanent attempt history and
  * per-attempt solution analysis. `MockTest` renders any test object shaped like
- * the one in testData.js; the default export is the "BPSC Test" tab.
+ * the one in testData.js; the default export is the "BPSC Test" tab, which lets
+ * the user pick one of BPSC_MOCKS.
  *
  * Marking (as printed on the booklet):
  *   correct +1 · wrong −1/3 · (E) 0 · left blank −1/3
@@ -139,11 +141,43 @@ const grade = (TEST, rec) => {
   };
 };
 
+// Newest first. Add further mock papers here.
+const BPSC_MOCKS = [MOCK_03, MOCK_02];
+const SELECTED_KEY = "bpsc-test-selected-v1";
+
+/** An unfinished attempt wins, then the last paper picked, then the newest one. */
+const initialMockId = () => {
+  const running = BPSC_MOCKS.find((t) => read(storageKeys(t.id).CURRENT_KEY));
+  const saved = BPSC_MOCKS.find((t) => t.id === read(SELECTED_KEY));
+  return (running || saved || BPSC_MOCKS[0]).id;
+};
+
 export default function BpscTest() {
-  return <MockTest test={BPSC_MOCK} />;
+  const [testId, setTestId] = useState(initialMockId);
+  const pick = (id) => {
+    localStorage.setItem(SELECTED_KEY, JSON.stringify(id));
+    setTestId(id);
+  };
+  const picker = (
+    <div className="bt-picker" role="group" aria-label="Choose a mock test">
+      {BPSC_MOCKS.map((t) => (
+        <button
+          key={t.id}
+          className={`bt-btn${t.id === testId ? " bt-primary" : ""}`}
+          aria-pressed={t.id === testId}
+          onClick={() => pick(t.id)}
+        >
+          {t.title.split(" · ").pop()}
+        </button>
+      ))}
+    </div>
+  );
+  // `key` remounts MockTest so one paper's state never leaks into another's storage.
+  return <MockTest key={testId} test={BPSC_MOCKS.find((t) => t.id === testId)} picker={picker} />;
 }
 
-export function MockTest({ test: TEST }) {
+/** `picker` is optional and shown only on the dashboard, never during a test. */
+export function MockTest({ test: TEST, picker }) {
   const { HISTORY_KEY, CURRENT_KEY } = storageKeys(TEST.id);
   const [history, setHistory] = useState(() => loadHistory(TEST.id));
   const [current, setCurrentAttempt] = useState(() => read(CURRENT_KEY));
@@ -452,6 +486,7 @@ export function MockTest({ test: TEST }) {
   return (
     <div className="bt-root">
       <style>{styles}</style>
+      {picker}
       <div className="bt-card">
         <h2 className="bt-title">{TEST.title}</h2>
         <p className="bt-sub">{TEST.subtitle}</p>
@@ -460,7 +495,11 @@ export function MockTest({ test: TEST }) {
           <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>−⅓</b> · (E) "Question not attempted" <b>0</b>.</li>
           <li>Every attempt is recorded and the attempt count can never be reset. Starting a test counts as an attempt even if you leave it without submitting. A single attempt can be deleted with the password.</li>
           <li className="bt-warn">
-            The answer key is self-prepared, not official.{TEST.keyNote ? ` ${TEST.keyNote}` : ""} Questions tagged <b>verify</b> are mostly late-2026 current affairs and should be cross-checked.
+            {TEST.keyText || (
+              <>
+                The answer key is self-prepared, not official.{TEST.keyNote ? ` ${TEST.keyNote}` : ""} Questions tagged <b>verify</b> are mostly late-2026 current affairs and should be cross-checked.
+              </>
+            )}
           </li>
         </ul>
         <button className="bt-btn bt-primary" onClick={startAttempt}>
@@ -638,7 +677,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
     ["ok", "Correct"],
     ["skip", "Skipped / blank"],
     ["repeat", "Wrong in another attempt too"],
-    ["verify", "Verify key"],
+    ...(TEST.questions.some((q) => q.verify) ? [["verify", "Verify key"]] : []),
   ];
 
   const list = TEST.questions.filter((q) => {
@@ -834,7 +873,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
               })}
             </div>
             <div className="bt-expl">
-              <b>Solution:</b> {q.explanation}
+              <b>Solution:</b> {multiline(q.explanation)}
               {otherAttempts.length > 0 && (
                 <div className="bt-qhist">
                   Other attempts:{" "}
@@ -857,6 +896,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
 }
 
 const styles = `
+.bt-picker { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .bt-root {
   --ink:#1a2233; --muted:#5b6472; --line:#e2e6ee; --surface:#fff; --bg:#f7f8fb;
   --primary:#2d4a8a; --primary-soft:#eaf0fb; --ok:#1a7f5a; --ok-bg:#e8f5ee;
