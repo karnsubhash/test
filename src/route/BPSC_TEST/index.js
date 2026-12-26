@@ -960,11 +960,14 @@ const styles = `
 }
 .bt-drawer-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .bt-drawer-close{margin-left:auto;border:1px solid var(--line);background:var(--surface);border-radius:8px;width:34px;height:34px;font-size:15px;cursor:pointer;color:var(--ink)}
-.bt-swipe{touch-action:pan-y;animation:bt-in .18s ease-out}
+/* Animate the card's contents, not the card: a transform on the card would
+   un-pin the fixed .bt-nav inside it while the animation runs. */
+.bt-swipe{touch-action:pan-y}
+.bt-swipe>:not(.bt-nav){animation:bt-in .18s ease-out}
 @keyframes bt-in{from{opacity:.4;transform:translateX(6px)}to{opacity:1;transform:none}}
 .bt-swipe-hint{display:none;margin-left:auto;font-size:12px;color:var(--muted)}
 @media (hover:none) and (pointer:coarse){.bt-swipe-hint{display:inline}}
-@media (prefers-reduced-motion:reduce){.bt-swipe{animation:none}.bt-drawer,.bt-drawer-backdrop{transition:none!important}}
+@media (prefers-reduced-motion:reduce){.bt-swipe>:not(.bt-nav){animation:none}.bt-drawer,.bt-drawer-backdrop{transition:none!important}}
 .bt-qhead{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
 .bt-qnum{font-weight:700;color:var(--primary);font-size:14px}
 .bt-tag{font-size:12px;color:var(--muted);background:var(--primary-soft);padding:2px 8px;border-radius:999px}
@@ -980,6 +983,11 @@ const styles = `
 .bt-opt.wrong{border-color:var(--bad);background:var(--bad-bg)}
 .bt-opt-key{font-weight:700;color:var(--muted);flex:0 0 auto}
 .bt-nav{display:flex;justify-content:space-between;gap:8px;margin-top:16px}
+@media (max-width:860px){
+  .bt-nav{position:fixed;left:0;right:0;bottom:0;z-index:10;margin:0;padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -2px 10px rgba(0,0,0,.08)}
+  .bt-nav .bt-btn{flex:1 1 auto;min-height:44px;padding:8px;white-space:nowrap;touch-action:manipulation}
+  .bt-layout{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+}
 
 .bt-palette{position:sticky;top:calc(var(--app-header-h,0px) + 70px)}
 .bt-legend{display:flex;gap:12px;font-size:12px;color:var(--muted);margin-bottom:10px;flex-wrap:wrap}
