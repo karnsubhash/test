@@ -21,6 +21,10 @@ import MOCK_03 from "./testData03";
  *                is never submitted.
  *   current  the in-progress attempt { attemptNo, startedAt, answers, times },
  *                or a practice run { practice: true, startedAt, answers, times }
+ *                `lastSeen` is saved every second while the test is open; the gap
+ *                until it is reopened is added to `pausedMs`, so the clock is
+ *                paused while the test is closed. `pausedAt` is set while the
+ *                Pause button is in effect, and survives closing the test.
  *
  * Practice (only when `allowPractice` is set): untimed, shows the answer and
  * explanation as soon as an option is picked, and never enters the history.
@@ -66,6 +70,15 @@ const loadHistory = (testId) => {
   }
   localStorage.removeItem(LEGACY_KEY);
   return h;
+};
+
+/** The unfinished attempt, with the time it was closed added to `pausedMs`. */
+const loadCurrent = (key) => {
+  const att = read(key);
+  // Paused with the button: resuming counts everything since `pausedAt`.
+  if (!att?.lastSeen || att.pausedAt) return att;
+  const closedMs = Math.max(0, Date.now() - att.lastSeen);
+  return { ...att, pausedMs: (att.pausedMs || 0) + closedMs };
 };
 
 const fmtClock = (sec) => {
@@ -140,7 +153,7 @@ const grade = (TEST, rec) => {
     score: correct - (wrong + blank) / 3,
     accuracy: attempted ? (correct * 100) / attempted : 0,
     penalty: (wrong + blank) / 3,
-    duration: ((rec.submittedAt || rec.startedAt) - rec.startedAt) / 1000,
+    duration: Math.max(0, (rec.submittedAt || rec.startedAt) - rec.startedAt - (rec.pausedMs || 0)) / 1000,
     bySubject,
   };
 };
@@ -199,7 +212,7 @@ export function MockTestTab({ tests, selectedKey, allowPractice }) {
 export function MockTest({ test: TEST, picker, allowPractice = false }) {
   const { HISTORY_KEY, CURRENT_KEY } = storageKeys(TEST.id);
   const [history, setHistory] = useState(() => loadHistory(TEST.id));
-  const [current, setCurrentAttempt] = useState(() => read(CURRENT_KEY));
+  const [current, setCurrentAttempt] = useState(() => loadCurrent(CURRENT_KEY));
   const [qIndex, setQIndex] = useState(1);
   const [now, setNow] = useState(Date.now());
   const [viewing, setViewing] = useState(null); // attemptNo whose analysis is open
@@ -232,9 +245,17 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
   }, [history, HISTORY_KEY]);
 
   useEffect(() => {
-    if (current) localStorage.setItem(CURRENT_KEY, JSON.stringify(current));
-    else localStorage.removeItem(CURRENT_KEY);
-  }, [current, CURRENT_KEY]);
+    if (!current) {
+      localStorage.removeItem(CURRENT_KEY);
+      return undefined;
+    }
+    const save = () =>
+      localStorage.setItem(CURRENT_KEY, JSON.stringify({ ...current, lastSeen: Date.now() }));
+    save();
+    // Background tabs tick slowly, so also save at the moment the page closes.
+    window.addEventListener("pagehide", save);
+    return () => window.removeEventListener("pagehide", save);
+  }, [current, now, CURRENT_KEY]); // `now` ticks every second, keeping lastSeen fresh
 
   useEffect(() => {
     if (!current || current.practice) return undefined;
@@ -281,16 +302,32 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
     lastSwitch.current = startedAt;
   };
 
+  const pauseAttempt = () => {
+    const spent = takeElapsed();
+    const qid = TEST.questions[qIndex - 1].id;
+    setCurrentAttempt((att) => ({ ...addTime(att, qid, spent), pausedAt: Date.now() }));
+  };
+
+  const resumeAttempt = () => {
+    const t = Date.now();
+    setCurrentAttempt(({ pausedAt, ...att }) => ({
+      ...att,
+      pausedMs: (att.pausedMs || 0) + Math.max(0, t - pausedAt),
+    }));
+    setNow(t);
+    lastSwitch.current = t;
+  };
+
   const finishAttempt = (auto) => {
     const att = withTimeLogged(current);
-    const submittedAt = Math.min(Date.now(), att.startedAt + durationMs);
+    const submittedAt = Math.min(Date.now(), att.startedAt + (att.pausedMs || 0) + durationMs);
     const record = { ...att, submittedAt, autoSubmitted: auto };
     setHistory((h) => ({ ...h, records: [...h.records, record] }));
     setCurrentAttempt(null);
     setViewing(record.attemptNo);
   };
 
-  const remaining = current ? (current.startedAt + durationMs - now) / 1000 : 0;
+  const remaining = current ? (current.startedAt + (current.pausedMs || 0) + durationMs - (current.pausedAt || now)) / 1000 : 0;
 
   useEffect(() => {
     if (current && !current.practice && remaining <= 0) finishAttempt(true);
@@ -301,6 +338,24 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
     () => history.records.map((r) => ({ rec: r, res: grade(TEST, r) })),
     [TEST, history.records],
   );
+
+  /* ═══════════════ Test paused (questions hidden) ═══════════════ */
+  if (current?.pausedAt) {
+    return (
+      <div className="bt-root">
+        <style>{styles}</style>
+        <div className="bt-card bt-paused">
+          <h2 className="bt-title">Test paused</h2>
+          <p className="bt-sub">{TEST.title} · Attempt #{current.attemptNo}</p>
+          <p className="bt-paused-clock">{fmtClock(remaining)} left</p>
+          <p className="bt-muted">
+            Answered {Object.values(current.answers).filter(Boolean).length}/{total}. Your answers are saved.
+          </p>
+          <button className="bt-btn bt-primary" autoFocus onClick={resumeAttempt}>Resume test</button>
+        </div>
+      </div>
+    );
+  }
 
   /* ═══════════════ Test in progress ═══════════════ */
   if (current) {
@@ -412,7 +467,12 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
           ) : (
             <span className={`bt-timer${remaining < 600 ? " low" : ""}`}>⏱ {fmtClock(remaining)}</span>
           )}
-          <span className="bt-muted">Answered {answeredCount}/{total}</span>
+          <span className="bt-muted"><span className="bt-wide">Answered </span>{answeredCount}/{total}</span>
+          {!practice && (
+            <button className="bt-btn" onClick={pauseAttempt} aria-label="Pause test" title="Pause test">
+              <span aria-hidden="true">❚❚</span><span className="bt-wide"> Pause</span>
+            </button>
+          )}
           <button className="bt-btn bt-primary" onClick={practice ? endPractice : submit}>
             {practice ? "End practice" : "Submit"}
           </button>
@@ -561,7 +621,7 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
         <h2 className="bt-title">{TEST.title}</h2>
         <p className="bt-sub">{TEST.subtitle}</p>
         <ul className="bt-rules">
-          <li>Time: <b>{TEST.durationMin % 60 ? `${TEST.durationMin} minutes` : `${TEST.durationMin / 60} hours`}</b>. The test submits itself when time runs out.</li>
+          <li>Time: <b>{TEST.durationMin % 60 ? `${TEST.durationMin} minutes` : `${TEST.durationMin / 60} hours`}</b>. The test submits itself when time runs out. The clock stops when you press <b>Pause</b> or close the test.</li>
           <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>−⅓</b> · (E) "Question not attempted" <b>0</b>.</li>
           <li>Every attempt is recorded and the attempt count can never be reset. Starting a test counts as an attempt even if you leave it without submitting. A single attempt can be deleted with the password.</li>
           <li className="bt-warn">
@@ -1022,6 +1082,8 @@ const styles = `
 .bt-topbar-title{font-weight:700;flex:1}
 .bt-timer{font-variant-numeric:tabular-nums;font-weight:700}
 .bt-timer.low{color:var(--bad)}
+.bt-paused{text-align:center;padding:40px 20px}
+.bt-paused-clock{margin:18px 0 4px;font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
 
 .bt-layout{display:grid;grid-template-columns:1fr 300px;gap:14px;align-items:start}
 @media (max-width:860px){.bt-layout{grid-template-columns:1fr}}
@@ -1031,7 +1093,9 @@ const styles = `
 @media (max-width:860px){
   .bt-palette{display:none}
   .bt-burger{display:flex}
-  .bt-topbar{gap:10px;padding:8px 12px}
+  .bt-topbar{gap:8px;padding:8px 12px}
+  .bt-topbar .bt-btn{padding:8px 10px}
+  .bt-wide{display:none}
   .bt-topbar-title{flex-basis:100%;font-size:14px}
   .bt-topbar .bt-btn.bt-primary{margin-left:auto}
   .bt-drawer-backdrop{display:block;position:fixed;inset:0;z-index:1000;background:rgba(15,20,30,.45);opacity:0;pointer-events:none;transition:opacity .2s}
