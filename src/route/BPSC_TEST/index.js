@@ -19,7 +19,11 @@ import MOCK_03 from "./testData03";
  *                `deleted` counts those, and the attempt counter never goes down.
  *                or delete control. Starting a test counts as an attempt even if it
  *                is never submitted.
- *   current  the in-progress attempt { attemptNo, startedAt, answers, times }
+ *   current  the in-progress attempt { attemptNo, startedAt, answers, times },
+ *                or a practice run { practice: true, startedAt, answers, times }
+ *
+ * Practice (only when `allowPractice` is set): untimed, shows the answer and
+ * explanation as soon as an option is picked, and never enters the history.
  *
  * Scores are recomputed from the stored answers each time they are shown, so a
  * correction to the answer key in testData.js re-grades old attempts too.
@@ -153,11 +157,14 @@ const initialMockId = (tests, selectedKey) => {
 };
 
 export default function BpscTest() {
-  return <MockTestTab tests={BPSC_MOCKS} selectedKey={SELECTED_KEY} />;
+  return <MockTestTab tests={BPSC_MOCKS} selectedKey={SELECTED_KEY} allowPractice />;
 }
 
-/** A tab with several papers; `selectedKey` is where the last paper picked is stored. */
-export function MockTestTab({ tests, selectedKey }) {
+/**
+ * A tab with several papers; `selectedKey` is where the last paper picked is stored.
+ * `allowPractice` adds the practice button to the dashboard.
+ */
+export function MockTestTab({ tests, selectedKey, allowPractice }) {
   const [testId, setTestId] = useState(() => initialMockId(tests, selectedKey));
   const pick = (id) => {
     localStorage.setItem(selectedKey, JSON.stringify(id));
@@ -178,11 +185,18 @@ export function MockTestTab({ tests, selectedKey }) {
     </div>
   );
   // `key` remounts MockTest so one paper's state never leaks into another's storage.
-  return <MockTest key={testId} test={tests.find((t) => t.id === testId)} picker={picker} />;
+  return (
+    <MockTest
+      key={testId}
+      test={tests.find((t) => t.id === testId)}
+      picker={picker}
+      allowPractice={allowPractice}
+    />
+  );
 }
 
 /** `picker` is optional and shown only on the dashboard, never during a test. */
-export function MockTest({ test: TEST, picker }) {
+export function MockTest({ test: TEST, picker, allowPractice = false }) {
   const { HISTORY_KEY, CURRENT_KEY } = storageKeys(TEST.id);
   const [history, setHistory] = useState(() => loadHistory(TEST.id));
   const [current, setCurrentAttempt] = useState(() => read(CURRENT_KEY));
@@ -223,7 +237,7 @@ export function MockTest({ test: TEST, picker }) {
   }, [current, CURRENT_KEY]);
 
   useEffect(() => {
-    if (!current) return undefined;
+    if (!current || current.practice) return undefined;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [current]);
@@ -259,6 +273,14 @@ export function MockTest({ test: TEST, picker }) {
     lastSwitch.current = startedAt;
   };
 
+  const startPractice = () => {
+    const startedAt = Date.now();
+    setCurrentAttempt({ practice: true, startedAt, answers: {}, times: {} });
+    setQIndex(1);
+    setViewing(null);
+    lastSwitch.current = startedAt;
+  };
+
   const finishAttempt = (auto) => {
     const att = withTimeLogged(current);
     const submittedAt = Math.min(Date.now(), att.startedAt + durationMs);
@@ -271,7 +293,7 @@ export function MockTest({ test: TEST, picker }) {
   const remaining = current ? (current.startedAt + durationMs - now) / 1000 : 0;
 
   useEffect(() => {
-    if (current && remaining <= 0) finishAttempt(true);
+    if (current && !current.practice && remaining <= 0) finishAttempt(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remaining, current]);
 
@@ -285,6 +307,9 @@ export function MockTest({ test: TEST, picker }) {
     const q = TEST.questions[qIndex - 1];
     const chosen = current.answers[q.id];
     const answeredCount = Object.values(current.answers).filter(Boolean).length;
+    const { practice } = current;
+    const revealed = practice && !!chosen; // answer and explanation are showing
+    const tally = practice ? grade(TEST, current) : null;
 
     const choose = (letter) =>
       setCurrentAttempt((att) => ({ ...att, answers: { ...att.answers, [q.id]: letter } }));
@@ -325,18 +350,37 @@ export function MockTest({ test: TEST, picker }) {
       if (window.confirm(msg)) finishAttempt(false);
     };
 
+    const endPractice = () => {
+      const msg = `End practice? You answered ${answeredCount} of ${total}: ${tally.correct} correct, ${tally.wrong} wrong. Practice is not saved in the attempt history.`;
+      if (window.confirm(msg)) setCurrentAttempt(null);
+    };
+
+    const optionClass = (L) => {
+      if (!revealed) return chosen === L ? " selected" : "";
+      if (L === q.ans) return " correct";
+      if (L !== chosen) return "";
+      return L === "E" ? " selected" : " wrong";
+    };
+
     // Question palette — shown in the side column on desktop and in the drawer on mobile.
     const palette = (
       <>
             <div className="bt-legend">
-              <span><i className="sw answered" /> Answered</span>
+              <span><i className="sw answered" /> {practice ? "Correct" : "Answered"}</span>
+              {practice && <span><i className="sw wrong" /> Wrong</span>}
               <span><i className="sw e" /> (E)</span>
               <span><i className="sw" /> Blank</span>
             </div>
             <div className="bt-grid">
               {TEST.questions.map((x) => {
                 const a = current.answers[x.id];
-                const cls = !a ? "" : a === "E" ? " e" : " answered";
+                const cls = !a
+                  ? ""
+                  : a === "E"
+                    ? " e"
+                    : practice && a !== x.ans
+                      ? " wrong"
+                      : " answered";
                 return (
                   <button
                     key={x.id}
@@ -359,11 +403,19 @@ export function MockTest({ test: TEST, picker }) {
         <style>{styles}</style>
         <div className="bt-topbar">
           <span className="bt-topbar-title">
-            {TEST.title} · Attempt #{current.attemptNo}
+            {TEST.title} · {practice ? "Practice" : `Attempt #${current.attemptNo}`}
           </span>
-          <span className={`bt-timer${remaining < 600 ? " low" : ""}`}>⏱ {fmtClock(remaining)}</span>
+          {practice ? (
+            <span className="bt-timer">
+              <span className="ok">✓ {tally.correct}</span> · <span className="bad">✗ {tally.wrong}</span>
+            </span>
+          ) : (
+            <span className={`bt-timer${remaining < 600 ? " low" : ""}`}>⏱ {fmtClock(remaining)}</span>
+          )}
           <span className="bt-muted">Answered {answeredCount}/{total}</span>
-          <button className="bt-btn bt-primary" onClick={submit}>Submit</button>
+          <button className="bt-btn bt-primary" onClick={practice ? endPractice : submit}>
+            {practice ? "End practice" : "Submit"}
+          </button>
           <button
             className="bt-burger"
             aria-label="Open question list"
@@ -397,7 +449,8 @@ export function MockTest({ test: TEST, picker }) {
                 return (
                   <button
                     key={L}
-                    className={`bt-opt${chosen === L ? " selected" : ""}${L === "E" ? " e" : ""}`}
+                    className={`bt-opt${optionClass(L)}${L === "E" ? " e" : ""}${revealed ? " static" : ""}`}
+                    disabled={revealed}
                     onClick={() => choose(L)}
                   >
                     <span className="bt-opt-key">({L})</span>
@@ -406,12 +459,24 @@ export function MockTest({ test: TEST, picker }) {
                 );
               })}
             </div>
+            <div aria-live="polite">
+              {revealed && (
+                <div className="bt-expl">
+                  <b className={chosen === q.ans ? "ok" : chosen === "E" ? "" : "bad"}>
+                    {chosen === q.ans ? "Correct." : chosen === "E" ? "Not attempted." : "Wrong."}
+                  </b>{" "}
+                  <b>Answer: ({q.ans})</b> {q.options[LETTERS.indexOf(q.ans)]}
+                  {q.verify && <> <span className="bt-tag bt-tag-verify">verify</span></>}
+                  <div><b>Explanation:</b> {multiline(q.explanation)}</div>
+                </div>
+              )}
+            </div>
             <div className="bt-nav">
               <button className="bt-btn" disabled={qIndex === 1} onClick={() => goTo(qIndex - 1)}>
                 ← Previous
               </button>
               <button className="bt-btn" disabled={!chosen} onClick={clear}>
-                Clear response
+                {practice ? "Try again" : "Clear response"}
               </button>
               <button className="bt-btn bt-primary" disabled={qIndex === total} onClick={() => goTo(qIndex + 1)}>
                 Next →
@@ -507,9 +572,22 @@ export function MockTest({ test: TEST, picker }) {
             )}
           </li>
         </ul>
-        <button className="bt-btn bt-primary" onClick={startAttempt}>
-          Start attempt #{history.attemptsStarted + 1}
-        </button>
+        <div className="bt-actions">
+          <button className="bt-btn bt-primary" onClick={startAttempt}>
+            Start attempt #{history.attemptsStarted + 1}
+          </button>
+          {allowPractice && (
+            <button className="bt-btn" onClick={startPractice}>
+              Start practice (show answers)
+            </button>
+          )}
+        </div>
+        {allowPractice && (
+          <p className="bt-muted">
+            Practice shows the answer and explanation as soon as you pick an option. It has no time limit and is not
+            counted as an attempt.
+          </p>
+        )}
       </div>
 
       <div className="bt-card">
@@ -998,10 +1076,12 @@ const styles = `
 .bt-legend{display:flex;gap:12px;font-size:12px;color:var(--muted);margin-bottom:10px;flex-wrap:wrap}
 .sw{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--line);vertical-align:-2px;margin-right:3px}
 .sw.answered{background:var(--ok);border-color:var(--ok)}
+.sw.wrong{background:var(--bad);border-color:var(--bad)}
 .sw.e{background:var(--warn-bg);border-color:var(--warn)}
 .bt-grid{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;max-height:60vh;overflow:auto}
 .bt-cell{font:inherit;font-size:11px;padding:4px 0;border:1px solid var(--line);border-radius:5px;background:var(--surface);cursor:pointer;color:var(--ink)}
 .bt-cell.answered{background:var(--ok);border-color:var(--ok);color:#fff}
+.bt-cell.wrong{background:var(--bad);border-color:var(--bad);color:#fff}
 .bt-cell.e{background:var(--warn-bg);border-color:var(--warn)}
 .bt-cell.current{outline:2px solid var(--primary);outline-offset:1px}
 

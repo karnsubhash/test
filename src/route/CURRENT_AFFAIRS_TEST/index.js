@@ -9,5 +9,5 @@ const TESTS = [TEST_03, TEST_02, TEST_01];
 
 /** Current affairs test — same test page as "BPSC Test", with its own papers and history. */
 export default function CurrentAffairsTest() {
-  return <MockTestTab tests={TESTS} selectedKey="current-affairs-test-selected-v1" />;
+  return <MockTestTab tests={TESTS} selectedKey="current-affairs-test-selected-v1" allowPractice />;
 }
