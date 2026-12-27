@@ -10,6 +10,8 @@ import MOCK_03 from "./testData03";
  *
  * Marking (as printed on the booklet):
  *   correct +1 · wrong −1/3 · (E) 0 · left blank −1/3
+ * Papers whose questions carry five options use (E) as a real answer; there
+ * a blank costs nothing — see hasRealE().
  *
  * Storage (localStorage), kept separately for each test id — see storageKeys():
  *   history  { attemptsStarted, records: [ { attemptNo, startedAt, submittedAt,
@@ -33,7 +35,7 @@ import MOCK_03 from "./testData03";
  * correction to the answer key in testData.js re-grades old attempts too.
  */
 
-const LETTERS = ["A", "B", "C", "D"];
+const LETTERS = ["A", "B", "C", "D", "E"];
 const storageKeys = (id) => ({
   HISTORY_KEY: `bpsc-test-${id}-history-v1`,
   CURRENT_KEY: `bpsc-test-${id}-current-v1`,
@@ -120,10 +122,15 @@ const multiline = (text) =>
 /** Number shown on screen; differs from the stored `id` when a test is shuffled. */
 const numOf = (q) => q.no ?? q.id;
 
-const outcome = (q, a) => (!a ? "blank" : a === "E" ? "e" : a === q.ans ? "ok" : "bad");
+/** True when (E) is one of the answers, not "Question not attempted". */
+const hasRealE = (q) => q.options.length > 4;
+const paperHasRealE = (TEST) => hasRealE(TEST.questions[0]);
+
+const outcome = (q, a) => (!a ? "blank" : a === "E" && !hasRealE(q) ? "e" : a === q.ans ? "ok" : "bad");
 
 /** Grades a stored record against the current answer key. */
 const grade = (TEST, rec) => {
+  const blankCost = paperHasRealE(TEST) ? 0 : 1 / 3;
   let correct = 0;
   let wrong = 0;
   let e = 0;
@@ -144,15 +151,16 @@ const grade = (TEST, rec) => {
   }
   for (const s of Object.values(bySubject)) {
     // Same marking as the paper, so the subject marks add up to the total score.
-    s.marks = s.correct - (s.wrong + s.blank) / 3;
-    s.penalty = (s.wrong + s.blank) / 3;
+    s.penalty = s.wrong / 3 + s.blank * blankCost;
+    s.marks = s.correct - s.penalty;
   }
   const attempted = correct + wrong;
+  const penalty = wrong / 3 + blank * blankCost;
   return {
     correct, wrong, e, blank, attempted,
-    score: correct - (wrong + blank) / 3,
+    score: correct - penalty,
     accuracy: attempted ? (correct * 100) / attempted : 0,
-    penalty: (wrong + blank) / 3,
+    penalty,
     duration: Math.max(0, (rec.submittedAt || rec.startedAt) - rec.startedAt - (rec.pausedMs || 0)) / 1000,
     bySubject,
   };
@@ -238,6 +246,7 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
   }, [current]);
 
   const total = TEST.questions.length;
+  const realE = paperHasRealE(TEST);
   const durationMs = TEST.durationMin * 60 * 1000;
 
   useEffect(() => {
@@ -400,7 +409,7 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
     const submit = () => {
       const blanks = total - answeredCount;
       const msg = blanks
-        ? `${blanks} question(s) are blank — each blank costs 1/3 mark (mark E to avoid this). Submit attempt #${current.attemptNo}?`
+        ? `${blanks} question(s) are blank${realE ? "" : " — each blank costs 1/3 mark (mark E to avoid this)"}. Submit attempt #${current.attemptNo}?`
         : `Submit attempt #${current.attemptNo}?`;
       if (window.confirm(msg)) finishAttempt(false);
     };
@@ -414,7 +423,7 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
       if (!revealed) return chosen === L ? " selected" : "";
       if (L === q.ans) return " correct";
       if (L !== chosen) return "";
-      return L === "E" ? " selected" : " wrong";
+      return L === "E" && !realE ? " selected" : " wrong";
     };
 
     // Question palette — shown in the side column on desktop and in the drawer on mobile.
@@ -423,7 +432,7 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
             <div className="bt-legend">
               <span><i className="sw answered" /> {practice ? "Correct" : "Answered"}</span>
               {practice && <span><i className="sw wrong" /> Wrong</span>}
-              <span><i className="sw e" /> (E)</span>
+              {!realE && <span><i className="sw e" /> (E)</span>}
               <span><i className="sw" /> Blank</span>
             </div>
             <div className="bt-grid">
@@ -431,7 +440,7 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
                 const a = current.answers[x.id];
                 const cls = !a
                   ? ""
-                  : a === "E"
+                  : a === "E" && !realE
                     ? " e"
                     : practice && a !== x.ans
                       ? " wrong"
@@ -504,12 +513,12 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
             </div>
             <p className="bt-qtext">{multiline(q.question)}</p>
             <div className="bt-opts">
-              {[...q.options, "Question not attempted"].map((o, i) => {
-                const L = i < 4 ? LETTERS[i] : "E";
+              {(realE ? q.options : [...q.options, "Question not attempted"]).map((o, i) => {
+                const L = LETTERS[i];
                 return (
                   <button
                     key={L}
-                    className={`bt-opt${optionClass(L)}${L === "E" ? " e" : ""}${revealed ? " static" : ""}`}
+                    className={`bt-opt${optionClass(L)}${L === "E" && !realE ? " e" : ""}${revealed ? " static" : ""}`}
                     disabled={revealed}
                     onClick={() => choose(L)}
                   >
@@ -522,8 +531,8 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
             <div aria-live="polite">
               {revealed && (
                 <div className="bt-expl">
-                  <b className={chosen === q.ans ? "ok" : chosen === "E" ? "" : "bad"}>
-                    {chosen === q.ans ? "Correct." : chosen === "E" ? "Not attempted." : "Wrong."}
+                  <b className={chosen === q.ans ? "ok" : chosen === "E" && !realE ? "" : "bad"}>
+                    {chosen === q.ans ? "Correct." : chosen === "E" && !realE ? "Not attempted." : "Wrong."}
                   </b>{" "}
                   <b>Answer: ({q.ans})</b> {q.options[LETTERS.indexOf(q.ans)]}
                   {q.verify && <> <span className="bt-tag bt-tag-verify">verify</span></>}
@@ -622,7 +631,11 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
         <p className="bt-sub">{TEST.subtitle}</p>
         <ul className="bt-rules">
           <li>Time: <b>{TEST.durationMin % 60 ? `${TEST.durationMin} minutes` : `${TEST.durationMin / 60} hours`}</b>. The test submits itself when time runs out. The clock stops when you press <b>Pause</b> or close the test.</li>
-          <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>−⅓</b> · (E) "Question not attempted" <b>0</b>.</li>
+          {realE ? (
+            <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>0</b>. (E) is a real option here: choose it when none of A to D is right, or when two or more are.</li>
+          ) : (
+            <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>−⅓</b> · (E) "Question not attempted" <b>0</b>.</li>
+          )}
           <li>Every attempt is recorded and the attempt count can never be reset. Starting a test counts as an attempt even if you leave it without submitting. A single attempt can be deleted with the password.</li>
           <li className="bt-warn">
             {TEST.keyText || (
@@ -669,7 +682,7 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
               <thead>
                 <tr>
                   <th>#</th><th>Date</th><th>Score</th><th>Correct</th><th>Wrong</th>
-                  <th>(E)</th><th>Blank</th><th>Accuracy</th><th>Time</th><th />
+                  {!realE && <th>(E)</th>}<th>Blank</th><th>Accuracy</th><th>Time</th><th />
                 </tr>
               </thead>
               <tbody>
@@ -680,7 +693,7 @@ export function MockTest({ test: TEST, picker, allowPractice = false }) {
                     <td className="bt-c-score" data-label="Score"><b>{res.score.toFixed(2)}</b></td>
                     <td className="ok" data-label="Correct">{res.correct}</td>
                     <td className="bad" data-label="Wrong">{res.wrong}</td>
-                    <td data-label="(E)">{res.e}</td>
+                    {!realE && <td data-label="(E)">{res.e}</td>}
                     <td data-label="Blank">{res.blank}</td>
                     <td data-label="Accuracy">{res.accuracy.toFixed(0)}%</td>
                     <td data-label="Time">{fmtDur(res.duration)}</td>
@@ -776,6 +789,7 @@ function DeleteModal({ onCancel, onConfirm }) {
 
 function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
   const { rec, res } = graded[idx];
+  const realE = paperHasRealE(TEST);
   const prev = idx > 0 ? graded[idx - 1] : null;
   const [filter, setFilter] = useState("all");
   const [subject, setSubject] = useState("all");
@@ -863,8 +877,12 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
           <Stat label="Score" value={`${res.score.toFixed(2)} / ${TEST.questions.length}`} />
           <Stat label="Correct (+1 each)" value={res.correct} tone="ok" />
           <Stat label="Wrong (−⅓ each)" value={res.wrong} tone="bad" />
-          <Stat label="Marked (E)" value={res.e} />
-          <Stat label="Blank (−⅓ each)" value={res.blank} tone={res.blank ? "bad" : undefined} />
+          {!realE && <Stat label="Marked (E)" value={res.e} />}
+          <Stat
+            label={realE ? "Blank (0 each)" : "Blank (−⅓ each)"}
+            value={res.blank}
+            tone={res.blank && !realE ? "bad" : undefined}
+          />
           <Stat label="Accuracy" value={`${res.accuracy.toFixed(1)}%`} />
           <Stat label="Marks lost to penalty" value={res.penalty.toFixed(2)} tone="bad" />
           {delta != null && (
@@ -889,14 +907,14 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
       <div className="bt-card">
         <h3 className="bt-h3">Subject-wise marks (weakest first)</h3>
         <p className="bt-muted bt-note">
-          Marks per subject use the paper's rule: +1 correct, −⅓ wrong, −⅓ blank, 0 for (E). Click a subject to see its questions.
+          Marks per subject use the paper's rule: +1 correct, −⅓ wrong, {realE ? "0 blank" : "−⅓ blank, 0 for (E)"}. Click a subject to see its questions.
         </p>
         <div className="bt-table-scroll">
         <table className="bt-table bt-subject-table">
           <thead>
             <tr>
               <th className="left">Subject</th><th>Qs</th><th>Correct</th><th>Wrong</th>
-              <th>(E)</th><th>Blank</th><th>Accuracy</th><th>Penalty</th><th>Marks</th><th>%</th><th>Time</th>
+              {!realE && <th>(E)</th>}<th>Blank</th><th>Accuracy</th><th>Penalty</th><th>Marks</th><th>%</th><th>Time</th>
             </tr>
           </thead>
           <tbody>
@@ -913,7 +931,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
                   <td>{v.total}</td>
                   <td className="ok">{v.correct}</td>
                   <td className="bad">{v.wrong}</td>
-                  <td>{v.e}</td>
+                  {!realE && <td>{v.e}</td>}
                   <td>{v.blank}</td>
                   <td>{att ? `${Math.round((v.correct * 100) / att)}%` : "—"}</td>
                   <td className="bad">{v.penalty ? `−${v.penalty.toFixed(2)}` : "0"}</td>
@@ -930,7 +948,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
               <td>{TEST.questions.length}</td>
               <td className="ok">{res.correct}</td>
               <td className="bad">{res.wrong}</td>
-              <td>{res.e}</td>
+              {!realE && <td>{res.e}</td>}
               <td>{res.blank}</td>
               <td>{res.accuracy.toFixed(0)}%</td>
               <td className="bad">{res.penalty ? `−${res.penalty.toFixed(2)}` : "0"}</td>
@@ -968,7 +986,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
       {sel && (
         <div className="bt-card bt-subj-summary">
           <b>{subject}</b>: {sel.marks.toFixed(2)} / {sel.total} marks · <span className="ok">{sel.correct} correct</span> ·{" "}
-          <span className="bad">{sel.wrong} wrong</span> · {sel.e} marked (E) · {sel.blank} blank
+          <span className="bad">{sel.wrong} wrong</span> · {realE ? "" : `${sel.e} marked (E) · `}{sel.blank} blank
           {sel.time ? ` · ${fmtDur(sel.time)} spent` : ""}
         </div>
       )}
@@ -996,8 +1014,8 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
               <span className="bt-yours">
                 Your answer: <b>{a || "blank"}</b> · Key: <b>{q.ans}</b>
                 {" · "}
-                <b className={o === "ok" ? "ok" : o === "bad" || o === "blank" ? "bad" : ""}>
-                  {o === "ok" ? "+1" : o === "e" ? "0" : "−⅓"}
+                <b className={o === "ok" ? "ok" : o === "bad" || (o === "blank" && !realE) ? "bad" : ""}>
+                  {o === "ok" ? "+1" : o === "e" || (o === "blank" && realE) ? "0" : "−⅓"}
                 </b>
                 {t ? ` · ${fmtDur(t)}` : ""}
               </span>
