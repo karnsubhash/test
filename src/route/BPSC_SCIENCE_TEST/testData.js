@@ -3,8 +3,8 @@
  * Transcribed from "72nd BPSC prelims 100 expected science questions.pdf" (27 Dec 2026),
  * including its answer key and explanations.
  *
- * Unlike the other tests, (E) is a real answer choice in this paper, so each question
- * has five options and the test UI adds "Question not attempted" as (F).
+ * (E) is a real answer choice in this paper, so each question has five options and
+ * the test UI offers no "Question not attempted"; a blank costs nothing.
  *
  * `verify` marks the two questions that rest on 2026 news (Q99 and Q100).
  *
@@ -427,7 +427,6 @@ export const TEST = {
   title: "BPSC 72nd CCE (Pre) · Science Test",
   subtitle: "General Science · 100 expected questions · 100 marks",
   durationMin: 80,
-  keyNote: "In this paper (E) is a real answer: choose it when none of A–D is right, or when more than one is.",
   questions: RAW.map(([subject, question, options, ans, explanation, verify], i) => ({
     id: i + 1,
     subject,

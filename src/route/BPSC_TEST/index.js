@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import BPSC_MOCK from "./testData";
+import MOCK_02 from "./testData";
+import MOCK_03 from "./testData03";
 
 /**
  * Timed mock test in BPSC CCE (Pre) format, with permanent attempt history and
  * per-attempt solution analysis. `MockTest` renders any test object shaped like
- * the one in testData.js; the default export is the "BPSC Test" tab.
+ * the one in testData.js; the default export is the "BPSC Test" tab, which lets
+ * the user pick one of BPSC_MOCKS.
  *
  * Marking (as printed on the booklet):
- *   correct +1 · wrong −1/3 · "not attempted" 0 · left blank −1/3
- * "Question not attempted" is the letter after the last real option: (E) for
- * four-option papers, (F) when a paper has a real option (E). See skipOf().
+ *   correct +1 · wrong −1/3 · (E) 0 · left blank −1/3
+ * Papers whose questions carry five options use (E) as a real answer; there
+ * a blank costs nothing — see hasRealE().
  *
  * Storage (localStorage), kept separately for each test id — see storageKeys():
  *   history  { attemptsStarted, records: [ { attemptNo, startedAt, submittedAt,
@@ -19,15 +21,21 @@ import BPSC_MOCK from "./testData";
  *                `deleted` counts those, and the attempt counter never goes down.
  *                or delete control. Starting a test counts as an attempt even if it
  *                is never submitted.
- *   current  the in-progress attempt { attemptNo, startedAt, answers, times }
+ *   current  the in-progress attempt { attemptNo, startedAt, answers, times },
+ *                or a practice run { practice: true, startedAt, answers, times }
+ *                `lastSeen` is saved every second while the test is open; the gap
+ *                until it is reopened is added to `pausedMs`, so the clock is
+ *                paused while the test is closed. `pausedAt` is set while the
+ *                Pause button is in effect, and survives closing the test.
+ *
+ * Practice (only when `allowPractice` is set): untimed, shows the answer and
+ * explanation as soon as an option is picked, and never enters the history.
  *
  * Scores are recomputed from the stored answers each time they are shown, so a
  * correction to the answer key in testData.js re-grades old attempts too.
  */
 
-const LETTERS = ["A", "B", "C", "D", "E", "F"];
-/** Letter of the "Question not attempted" choice for a question. */
-const skipOf = (q) => LETTERS[q.options.length];
+const LETTERS = ["A", "B", "C", "D", "E"];
 const storageKeys = (id) => ({
   HISTORY_KEY: `bpsc-test-${id}-history-v1`,
   CURRENT_KEY: `bpsc-test-${id}-current-v1`,
@@ -64,6 +72,15 @@ const loadHistory = (testId) => {
   }
   localStorage.removeItem(LEGACY_KEY);
   return h;
+};
+
+/** The unfinished attempt, with the time it was closed added to `pausedMs`. */
+const loadCurrent = (key) => {
+  const att = read(key);
+  // Paused with the button: resuming counts everything since `pausedAt`.
+  if (!att?.lastSeen || att.pausedAt) return att;
+  const closedMs = Math.max(0, Date.now() - att.lastSeen);
+  return { ...att, pausedMs: (att.pausedMs || 0) + closedMs };
 };
 
 const fmtClock = (sec) => {
@@ -105,10 +122,17 @@ const multiline = (text) =>
 /** Number shown on screen; differs from the stored `id` when a test is shuffled. */
 const numOf = (q) => q.no ?? q.id;
 
-const outcome = (q, a) => (!a ? "blank" : a === skipOf(q) ? "e" : a === q.ans ? "ok" : "bad");
+/** True when (E) is one of the answers, not "Question not attempted". */
+const hasRealE = (q) => q.options.length > 4;
+const paperHasRealE = (TEST) => hasRealE(TEST.questions[0]);
+
+// "F" was "Question not attempted" in the first version of the science test; attempts
+// saved then still count it as blank, which costs nothing in five-option papers.
+const outcome = (q, a) => (!a || a === "F" ? "blank" : a === "E" && !hasRealE(q) ? "e" : a === q.ans ? "ok" : "bad");
 
 /** Grades a stored record against the current answer key. */
 const grade = (TEST, rec) => {
+  const blankCost = paperHasRealE(TEST) ? 0 : 1 / 3;
   let correct = 0;
   let wrong = 0;
   let e = 0;
@@ -129,28 +153,76 @@ const grade = (TEST, rec) => {
   }
   for (const s of Object.values(bySubject)) {
     // Same marking as the paper, so the subject marks add up to the total score.
-    s.marks = s.correct - (s.wrong + s.blank) / 3;
-    s.penalty = (s.wrong + s.blank) / 3;
+    s.penalty = s.wrong / 3 + s.blank * blankCost;
+    s.marks = s.correct - s.penalty;
   }
   const attempted = correct + wrong;
+  const penalty = wrong / 3 + blank * blankCost;
   return {
     correct, wrong, e, blank, attempted,
-    score: correct - (wrong + blank) / 3,
+    score: correct - penalty,
     accuracy: attempted ? (correct * 100) / attempted : 0,
-    penalty: (wrong + blank) / 3,
-    duration: ((rec.submittedAt || rec.startedAt) - rec.startedAt) / 1000,
+    penalty,
+    duration: Math.max(0, (rec.submittedAt || rec.startedAt) - rec.startedAt - (rec.pausedMs || 0)) / 1000,
     bySubject,
   };
 };
 
+// Newest first. Add further mock papers here.
+const BPSC_MOCKS = [MOCK_03, MOCK_02];
+const SELECTED_KEY = "bpsc-test-selected-v1";
+
+/** An unfinished attempt wins, then the last paper picked, then the newest one. */
+const initialMockId = (tests, selectedKey) => {
+  const running = tests.find((t) => read(storageKeys(t.id).CURRENT_KEY));
+  const saved = tests.find((t) => t.id === read(selectedKey));
+  return (running || saved || tests[0]).id;
+};
+
 export default function BpscTest() {
-  return <MockTest test={BPSC_MOCK} />;
+  return <MockTestTab tests={BPSC_MOCKS} selectedKey={SELECTED_KEY} allowPractice />;
 }
 
-export function MockTest({ test: TEST }) {
+/**
+ * A tab with several papers; `selectedKey` is where the last paper picked is stored.
+ * `allowPractice` adds the practice button to the dashboard.
+ */
+export function MockTestTab({ tests, selectedKey, allowPractice }) {
+  const [testId, setTestId] = useState(() => initialMockId(tests, selectedKey));
+  const pick = (id) => {
+    localStorage.setItem(selectedKey, JSON.stringify(id));
+    setTestId(id);
+  };
+  const picker = (
+    <div className="bt-picker" role="group" aria-label="Choose a mock test">
+      {tests.map((t) => (
+        <button
+          key={t.id}
+          className={`bt-btn${t.id === testId ? " bt-primary" : ""}`}
+          aria-pressed={t.id === testId}
+          onClick={() => pick(t.id)}
+        >
+          {t.title.split(" · ").pop()}
+        </button>
+      ))}
+    </div>
+  );
+  // `key` remounts MockTest so one paper's state never leaks into another's storage.
+  return (
+    <MockTest
+      key={testId}
+      test={tests.find((t) => t.id === testId)}
+      picker={picker}
+      allowPractice={allowPractice}
+    />
+  );
+}
+
+/** `picker` is optional and shown only on the dashboard, never during a test. */
+export function MockTest({ test: TEST, picker, allowPractice = false }) {
   const { HISTORY_KEY, CURRENT_KEY } = storageKeys(TEST.id);
   const [history, setHistory] = useState(() => loadHistory(TEST.id));
-  const [current, setCurrentAttempt] = useState(() => read(CURRENT_KEY));
+  const [current, setCurrentAttempt] = useState(() => loadCurrent(CURRENT_KEY));
   const [qIndex, setQIndex] = useState(1);
   const [now, setNow] = useState(Date.now());
   const [viewing, setViewing] = useState(null); // attemptNo whose analysis is open
@@ -176,7 +248,7 @@ export function MockTest({ test: TEST }) {
   }, [current]);
 
   const total = TEST.questions.length;
-  const skip = skipOf(TEST.questions[0]);
+  const realE = paperHasRealE(TEST);
   const durationMs = TEST.durationMin * 60 * 1000;
 
   useEffect(() => {
@@ -184,12 +256,20 @@ export function MockTest({ test: TEST }) {
   }, [history, HISTORY_KEY]);
 
   useEffect(() => {
-    if (current) localStorage.setItem(CURRENT_KEY, JSON.stringify(current));
-    else localStorage.removeItem(CURRENT_KEY);
-  }, [current, CURRENT_KEY]);
+    if (!current) {
+      localStorage.removeItem(CURRENT_KEY);
+      return undefined;
+    }
+    const save = () =>
+      localStorage.setItem(CURRENT_KEY, JSON.stringify({ ...current, lastSeen: Date.now() }));
+    save();
+    // Background tabs tick slowly, so also save at the moment the page closes.
+    window.addEventListener("pagehide", save);
+    return () => window.removeEventListener("pagehide", save);
+  }, [current, now, CURRENT_KEY]); // `now` ticks every second, keeping lastSeen fresh
 
   useEffect(() => {
-    if (!current) return undefined;
+    if (!current || current.practice) return undefined;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [current]);
@@ -225,19 +305,43 @@ export function MockTest({ test: TEST }) {
     lastSwitch.current = startedAt;
   };
 
+  const startPractice = () => {
+    const startedAt = Date.now();
+    setCurrentAttempt({ practice: true, startedAt, answers: {}, times: {} });
+    setQIndex(1);
+    setViewing(null);
+    lastSwitch.current = startedAt;
+  };
+
+  const pauseAttempt = () => {
+    const spent = takeElapsed();
+    const qid = TEST.questions[qIndex - 1].id;
+    setCurrentAttempt((att) => ({ ...addTime(att, qid, spent), pausedAt: Date.now() }));
+  };
+
+  const resumeAttempt = () => {
+    const t = Date.now();
+    setCurrentAttempt(({ pausedAt, ...att }) => ({
+      ...att,
+      pausedMs: (att.pausedMs || 0) + Math.max(0, t - pausedAt),
+    }));
+    setNow(t);
+    lastSwitch.current = t;
+  };
+
   const finishAttempt = (auto) => {
     const att = withTimeLogged(current);
-    const submittedAt = Math.min(Date.now(), att.startedAt + durationMs);
+    const submittedAt = Math.min(Date.now(), att.startedAt + (att.pausedMs || 0) + durationMs);
     const record = { ...att, submittedAt, autoSubmitted: auto };
     setHistory((h) => ({ ...h, records: [...h.records, record] }));
     setCurrentAttempt(null);
     setViewing(record.attemptNo);
   };
 
-  const remaining = current ? (current.startedAt + durationMs - now) / 1000 : 0;
+  const remaining = current ? (current.startedAt + (current.pausedMs || 0) + durationMs - (current.pausedAt || now)) / 1000 : 0;
 
   useEffect(() => {
-    if (current && remaining <= 0) finishAttempt(true);
+    if (current && !current.practice && remaining <= 0) finishAttempt(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remaining, current]);
 
@@ -246,11 +350,32 @@ export function MockTest({ test: TEST }) {
     [TEST, history.records],
   );
 
+  /* ═══════════════ Test paused (questions hidden) ═══════════════ */
+  if (current?.pausedAt) {
+    return (
+      <div className="bt-root">
+        <style>{styles}</style>
+        <div className="bt-card bt-paused">
+          <h2 className="bt-title">Test paused</h2>
+          <p className="bt-sub">{TEST.title} · Attempt #{current.attemptNo}</p>
+          <p className="bt-paused-clock">{fmtClock(remaining)} left</p>
+          <p className="bt-muted">
+            Answered {Object.values(current.answers).filter(Boolean).length}/{total}. Your answers are saved.
+          </p>
+          <button className="bt-btn bt-primary" autoFocus onClick={resumeAttempt}>Resume test</button>
+        </div>
+      </div>
+    );
+  }
+
   /* ═══════════════ Test in progress ═══════════════ */
   if (current) {
     const q = TEST.questions[qIndex - 1];
     const chosen = current.answers[q.id];
     const answeredCount = Object.values(current.answers).filter(Boolean).length;
+    const { practice } = current;
+    const revealed = practice && !!chosen; // answer and explanation are showing
+    const tally = practice ? grade(TEST, current) : null;
 
     const choose = (letter) =>
       setCurrentAttempt((att) => ({ ...att, answers: { ...att.answers, [q.id]: letter } }));
@@ -286,23 +411,42 @@ export function MockTest({ test: TEST }) {
     const submit = () => {
       const blanks = total - answeredCount;
       const msg = blanks
-        ? `${blanks} question(s) are blank — each blank costs 1/3 mark (mark ${skip} to avoid this). Submit attempt #${current.attemptNo}?`
+        ? `${blanks} question(s) are blank${realE ? "" : " — each blank costs 1/3 mark (mark E to avoid this)"}. Submit attempt #${current.attemptNo}?`
         : `Submit attempt #${current.attemptNo}?`;
       if (window.confirm(msg)) finishAttempt(false);
+    };
+
+    const endPractice = () => {
+      const msg = `End practice? You answered ${answeredCount} of ${total}: ${tally.correct} correct, ${tally.wrong} wrong. Practice is not saved in the attempt history.`;
+      if (window.confirm(msg)) setCurrentAttempt(null);
+    };
+
+    const optionClass = (L) => {
+      if (!revealed) return chosen === L ? " selected" : "";
+      if (L === q.ans) return " correct";
+      if (L !== chosen) return "";
+      return L === "E" && !realE ? " selected" : " wrong";
     };
 
     // Question palette — shown in the side column on desktop and in the drawer on mobile.
     const palette = (
       <>
             <div className="bt-legend">
-              <span><i className="sw answered" /> Answered</span>
-              <span><i className="sw e" /> ({skip})</span>
+              <span><i className="sw answered" /> {practice ? "Correct" : "Answered"}</span>
+              {practice && <span><i className="sw wrong" /> Wrong</span>}
+              {!realE && <span><i className="sw e" /> (E)</span>}
               <span><i className="sw" /> Blank</span>
             </div>
             <div className="bt-grid">
               {TEST.questions.map((x) => {
                 const a = current.answers[x.id];
-                const cls = !a ? "" : a === skipOf(x) ? " e" : " answered";
+                const cls = !a
+                  ? ""
+                  : a === "E" && !realE
+                    ? " e"
+                    : practice && a !== x.ans
+                      ? " wrong"
+                      : " answered";
                 return (
                   <button
                     key={x.id}
@@ -325,11 +469,24 @@ export function MockTest({ test: TEST }) {
         <style>{styles}</style>
         <div className="bt-topbar">
           <span className="bt-topbar-title">
-            {TEST.title} · Attempt #{current.attemptNo}
+            {TEST.title} · {practice ? "Practice" : `Attempt #${current.attemptNo}`}
           </span>
-          <span className={`bt-timer${remaining < 600 ? " low" : ""}`}>⏱ {fmtClock(remaining)}</span>
-          <span className="bt-muted">Answered {answeredCount}/{total}</span>
-          <button className="bt-btn bt-primary" onClick={submit}>Submit</button>
+          {practice ? (
+            <span className="bt-timer">
+              <span className="ok">✓ {tally.correct}</span> · <span className="bad">✗ {tally.wrong}</span>
+            </span>
+          ) : (
+            <span className={`bt-timer${remaining < 600 ? " low" : ""}`}>⏱ {fmtClock(remaining)}</span>
+          )}
+          <span className="bt-muted"><span className="bt-wide">Answered </span>{answeredCount}/{total}</span>
+          {!practice && (
+            <button className="bt-btn" onClick={pauseAttempt} aria-label="Pause test" title="Pause test">
+              <span aria-hidden="true">❚❚</span><span className="bt-wide"> Pause</span>
+            </button>
+          )}
+          <button className="bt-btn bt-primary" onClick={practice ? endPractice : submit}>
+            {practice ? "End practice" : "Submit"}
+          </button>
           <button
             className="bt-burger"
             aria-label="Open question list"
@@ -358,12 +515,13 @@ export function MockTest({ test: TEST }) {
             </div>
             <p className="bt-qtext">{multiline(q.question)}</p>
             <div className="bt-opts">
-              {[...q.options, "Question not attempted"].map((o, i) => {
+              {(realE ? q.options : [...q.options, "Question not attempted"]).map((o, i) => {
                 const L = LETTERS[i];
                 return (
                   <button
                     key={L}
-                    className={`bt-opt${chosen === L ? " selected" : ""}${L === skipOf(q) ? " e" : ""}`}
+                    className={`bt-opt${optionClass(L)}${L === "E" && !realE ? " e" : ""}${revealed ? " static" : ""}`}
+                    disabled={revealed}
                     onClick={() => choose(L)}
                   >
                     <span className="bt-opt-key">({L})</span>
@@ -372,12 +530,24 @@ export function MockTest({ test: TEST }) {
                 );
               })}
             </div>
+            <div aria-live="polite">
+              {revealed && (
+                <div className="bt-expl">
+                  <b className={chosen === q.ans ? "ok" : chosen === "E" && !realE ? "" : "bad"}>
+                    {chosen === q.ans ? "Correct." : chosen === "E" && !realE ? "Not attempted." : "Wrong."}
+                  </b>{" "}
+                  <b>Answer: ({q.ans})</b> {q.options[LETTERS.indexOf(q.ans)]}
+                  {q.verify && <> <span className="bt-tag bt-tag-verify">verify</span></>}
+                  <div><b>Explanation:</b> {multiline(q.explanation)}</div>
+                </div>
+              )}
+            </div>
             <div className="bt-nav">
               <button className="bt-btn" disabled={qIndex === 1} onClick={() => goTo(qIndex - 1)}>
                 ← Previous
               </button>
               <button className="bt-btn" disabled={!chosen} onClick={clear}>
-                Clear response
+                {practice ? "Try again" : "Clear response"}
               </button>
               <button className="bt-btn bt-primary" disabled={qIndex === total} onClick={() => goTo(qIndex + 1)}>
                 Next →
@@ -457,20 +627,42 @@ export function MockTest({ test: TEST }) {
   return (
     <div className="bt-root">
       <style>{styles}</style>
+      {picker}
       <div className="bt-card">
         <h2 className="bt-title">{TEST.title}</h2>
         <p className="bt-sub">{TEST.subtitle}</p>
         <ul className="bt-rules">
-          <li>Time: <b>{TEST.durationMin % 60 ? `${TEST.durationMin} minutes` : `${TEST.durationMin / 60} hours`}</b>. The test submits itself when time runs out.</li>
-          <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>−⅓</b> · ({skip}) "Question not attempted" <b>0</b>.</li>
+          <li>Time: <b>{TEST.durationMin % 60 ? `${TEST.durationMin} minutes` : `${TEST.durationMin / 60} hours`}</b>. The test submits itself when time runs out. The clock stops when you press <b>Pause</b> or close the test.</li>
+          {realE ? (
+            <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>0</b>. (E) is a real option here: choose it when none of A to D is right, or when two or more are.</li>
+          ) : (
+            <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>−⅓</b> · (E) "Question not attempted" <b>0</b>.</li>
+          )}
           <li>Every attempt is recorded and the attempt count can never be reset. Starting a test counts as an attempt even if you leave it without submitting. A single attempt can be deleted with the password.</li>
           <li className="bt-warn">
-            The answer key is self-prepared, not official.{TEST.keyNote ? ` ${TEST.keyNote}` : ""} Questions tagged <b>verify</b> are mostly late-2026 current affairs and should be cross-checked.
+            {TEST.keyText || (
+              <>
+                The answer key is self-prepared, not official.{TEST.keyNote ? ` ${TEST.keyNote}` : ""} Questions tagged <b>verify</b> are mostly late-2026 current affairs and should be cross-checked.
+              </>
+            )}
           </li>
         </ul>
-        <button className="bt-btn bt-primary" onClick={startAttempt}>
-          Start attempt #{history.attemptsStarted + 1}
-        </button>
+        <div className="bt-actions">
+          <button className="bt-btn bt-primary" onClick={startAttempt}>
+            Start attempt #{history.attemptsStarted + 1}
+          </button>
+          {allowPractice && (
+            <button className="bt-btn" onClick={startPractice}>
+              Start practice (show answers)
+            </button>
+          )}
+        </div>
+        {allowPractice && (
+          <p className="bt-muted">
+            Practice shows the answer and explanation as soon as you pick an option. It has no time limit and is not
+            counted as an attempt.
+          </p>
+        )}
       </div>
 
       <div className="bt-card">
@@ -492,7 +684,7 @@ export function MockTest({ test: TEST }) {
               <thead>
                 <tr>
                   <th>#</th><th>Date</th><th>Score</th><th>Correct</th><th>Wrong</th>
-                  <th>({skip})</th><th>Blank</th><th>Accuracy</th><th>Time</th><th />
+                  {!realE && <th>(E)</th>}<th>Blank</th><th>Accuracy</th><th>Time</th><th />
                 </tr>
               </thead>
               <tbody>
@@ -503,7 +695,7 @@ export function MockTest({ test: TEST }) {
                     <td className="bt-c-score" data-label="Score"><b>{res.score.toFixed(2)}</b></td>
                     <td className="ok" data-label="Correct">{res.correct}</td>
                     <td className="bad" data-label="Wrong">{res.wrong}</td>
-                    <td data-label={`(${skip})`}>{res.e}</td>
+                    {!realE && <td data-label="(E)">{res.e}</td>}
                     <td data-label="Blank">{res.blank}</td>
                     <td data-label="Accuracy">{res.accuracy.toFixed(0)}%</td>
                     <td data-label="Time">{fmtDur(res.duration)}</td>
@@ -599,7 +791,7 @@ function DeleteModal({ onCancel, onConfirm }) {
 
 function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
   const { rec, res } = graded[idx];
-  const skip = skipOf(TEST.questions[0]);
+  const realE = paperHasRealE(TEST);
   const prev = idx > 0 ? graded[idx - 1] : null;
   const [filter, setFilter] = useState("all");
   const [subject, setSubject] = useState("all");
@@ -644,7 +836,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
     ["ok", "Correct"],
     ["skip", "Skipped / blank"],
     ["repeat", "Wrong in another attempt too"],
-    ["verify", "Verify key"],
+    ...(TEST.questions.some((q) => q.verify) ? [["verify", "Verify key"]] : []),
   ];
 
   const list = TEST.questions.filter((q) => {
@@ -687,8 +879,12 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
           <Stat label="Score" value={`${res.score.toFixed(2)} / ${TEST.questions.length}`} />
           <Stat label="Correct (+1 each)" value={res.correct} tone="ok" />
           <Stat label="Wrong (−⅓ each)" value={res.wrong} tone="bad" />
-          <Stat label={`Marked (${skip})`} value={res.e} />
-          <Stat label="Blank (−⅓ each)" value={res.blank} tone={res.blank ? "bad" : undefined} />
+          {!realE && <Stat label="Marked (E)" value={res.e} />}
+          <Stat
+            label={realE ? "Blank (0 each)" : "Blank (−⅓ each)"}
+            value={res.blank}
+            tone={res.blank && !realE ? "bad" : undefined}
+          />
           <Stat label="Accuracy" value={`${res.accuracy.toFixed(1)}%`} />
           <Stat label="Marks lost to penalty" value={res.penalty.toFixed(2)} tone="bad" />
           {delta != null && (
@@ -713,14 +909,14 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
       <div className="bt-card">
         <h3 className="bt-h3">Subject-wise marks (weakest first)</h3>
         <p className="bt-muted bt-note">
-          Marks per subject use the paper's rule: +1 correct, −⅓ wrong, −⅓ blank, 0 for ({skip}). Click a subject to see its questions.
+          Marks per subject use the paper's rule: +1 correct, −⅓ wrong, {realE ? "0 blank" : "−⅓ blank, 0 for (E)"}. Click a subject to see its questions.
         </p>
         <div className="bt-table-scroll">
         <table className="bt-table bt-subject-table">
           <thead>
             <tr>
               <th className="left">Subject</th><th>Qs</th><th>Correct</th><th>Wrong</th>
-              <th>({skip})</th><th>Blank</th><th>Accuracy</th><th>Penalty</th><th>Marks</th><th>%</th><th>Time</th>
+              {!realE && <th>(E)</th>}<th>Blank</th><th>Accuracy</th><th>Penalty</th><th>Marks</th><th>%</th><th>Time</th>
             </tr>
           </thead>
           <tbody>
@@ -737,7 +933,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
                   <td>{v.total}</td>
                   <td className="ok">{v.correct}</td>
                   <td className="bad">{v.wrong}</td>
-                  <td>{v.e}</td>
+                  {!realE && <td>{v.e}</td>}
                   <td>{v.blank}</td>
                   <td>{att ? `${Math.round((v.correct * 100) / att)}%` : "—"}</td>
                   <td className="bad">{v.penalty ? `−${v.penalty.toFixed(2)}` : "0"}</td>
@@ -754,7 +950,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
               <td>{TEST.questions.length}</td>
               <td className="ok">{res.correct}</td>
               <td className="bad">{res.wrong}</td>
-              <td>{res.e}</td>
+              {!realE && <td>{res.e}</td>}
               <td>{res.blank}</td>
               <td>{res.accuracy.toFixed(0)}%</td>
               <td className="bad">{res.penalty ? `−${res.penalty.toFixed(2)}` : "0"}</td>
@@ -792,7 +988,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
       {sel && (
         <div className="bt-card bt-subj-summary">
           <b>{subject}</b>: {sel.marks.toFixed(2)} / {sel.total} marks · <span className="ok">{sel.correct} correct</span> ·{" "}
-          <span className="bad">{sel.wrong} wrong</span> · {sel.e} marked ({skip}) · {sel.blank} blank
+          <span className="bad">{sel.wrong} wrong</span> · {realE ? "" : `${sel.e} marked (E) · `}{sel.blank} blank
           {sel.time ? ` · ${fmtDur(sel.time)} spent` : ""}
         </div>
       )}
@@ -820,8 +1016,8 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
               <span className="bt-yours">
                 Your answer: <b>{a || "blank"}</b> · Key: <b>{q.ans}</b>
                 {" · "}
-                <b className={o === "ok" ? "ok" : o === "bad" || o === "blank" ? "bad" : ""}>
-                  {o === "ok" ? "+1" : o === "e" ? "0" : "−⅓"}
+                <b className={o === "ok" ? "ok" : o === "bad" || (o === "blank" && !realE) ? "bad" : ""}>
+                  {o === "ok" ? "+1" : o === "e" || (o === "blank" && realE) ? "0" : "−⅓"}
                 </b>
                 {t ? ` · ${fmtDur(t)}` : ""}
               </span>
@@ -840,7 +1036,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
               })}
             </div>
             <div className="bt-expl">
-              <b>Solution:</b> {q.explanation}
+              <b>Solution:</b> {multiline(q.explanation)}
               {otherAttempts.length > 0 && (
                 <div className="bt-qhist">
                   Other attempts:{" "}
@@ -863,6 +1059,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
 }
 
 const styles = `
+.bt-picker { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .bt-root {
   --ink:#1a2233; --muted:#5b6472; --line:#e2e6ee; --surface:#fff; --bg:#f7f8fb;
   --primary:#2d4a8a; --primary-soft:#eaf0fb; --ok:#1a7f5a; --ok-bg:#e8f5ee;
@@ -905,6 +1102,8 @@ const styles = `
 .bt-topbar-title{font-weight:700;flex:1}
 .bt-timer{font-variant-numeric:tabular-nums;font-weight:700}
 .bt-timer.low{color:var(--bad)}
+.bt-paused{text-align:center;padding:40px 20px}
+.bt-paused-clock{margin:18px 0 4px;font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
 
 .bt-layout{display:grid;grid-template-columns:1fr 300px;gap:14px;align-items:start}
 @media (max-width:860px){.bt-layout{grid-template-columns:1fr}}
@@ -914,7 +1113,9 @@ const styles = `
 @media (max-width:860px){
   .bt-palette{display:none}
   .bt-burger{display:flex}
-  .bt-topbar{gap:10px;padding:8px 12px}
+  .bt-topbar{gap:8px;padding:8px 12px}
+  .bt-topbar .bt-btn{padding:8px 10px}
+  .bt-wide{display:none}
   .bt-topbar-title{flex-basis:100%;font-size:14px}
   .bt-topbar .bt-btn.bt-primary{margin-left:auto}
   .bt-drawer-backdrop{display:block;position:fixed;inset:0;z-index:1000;background:rgba(15,20,30,.45);opacity:0;pointer-events:none;transition:opacity .2s}
@@ -959,10 +1160,12 @@ const styles = `
 .bt-legend{display:flex;gap:12px;font-size:12px;color:var(--muted);margin-bottom:10px;flex-wrap:wrap}
 .sw{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--line);vertical-align:-2px;margin-right:3px}
 .sw.answered{background:var(--ok);border-color:var(--ok)}
+.sw.wrong{background:var(--bad);border-color:var(--bad)}
 .sw.e{background:var(--warn-bg);border-color:var(--warn)}
 .bt-grid{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;max-height:60vh;overflow:auto}
 .bt-cell{font:inherit;font-size:11px;padding:4px 0;border:1px solid var(--line);border-radius:5px;background:var(--surface);cursor:pointer;color:var(--ink)}
 .bt-cell.answered{background:var(--ok);border-color:var(--ok);color:#fff}
+.bt-cell.wrong{background:var(--bad);border-color:var(--bad);color:#fff}
 .bt-cell.e{background:var(--warn-bg);border-color:var(--warn)}
 .bt-cell.current{outline:2px solid var(--primary);outline-offset:1px}
 

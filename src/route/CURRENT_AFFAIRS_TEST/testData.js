@@ -11,7 +11,7 @@
  * Option (E) "Question not attempted" is added by the test UI.
  */
 
-const AR = [
+export const AR = [
   "Both A and R are true, and R is the correct explanation of A",
   "Both A and R are true, but R is not the correct explanation of A",
   "A is true, but R is false",
@@ -436,7 +436,7 @@ const ORDER = [
 
 export const TEST = {
   id: "bpsc72-ca01",
-  title: "BPSC 72nd CCE (Pre) · Current Affairs Test",
+  title: "BPSC 72nd CCE (Pre) · Current Affairs Test 01",
   subtitle: "Current Affairs 2025–26 · 100 questions · 100 marks",
   durationMin: 80,
   keyNote: "Facts are as known on 26 December 2026.",

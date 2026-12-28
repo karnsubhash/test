@@ -1,10 +1,11 @@
 import React from "react";
 import EditPdf from "./EditPdf";
-import BpscCurrentAffairs from "./Home";
+// import BpscCurrentAffairs from "./Home";
 import ImportantPoints from "./ImportantPoints";
 import Map from "./Map";
 import BpscTest from "./BPSC_TEST";
 import CurrentAffairsTest from "./CURRENT_AFFAIRS_TEST";
+import BpscHistoryTest from "./BPSC_HISTORY_TEST";
 import BpscScienceTest from "./BPSC_SCIENCE_TEST";
 import APFC_PYQ from "./APFC_PYQ";
 // import APFC_NOTES from "./APFC_NOTES";
@@ -55,14 +56,16 @@ const Index = () => {
         return <BpscTest />;
       case "CURRENT_AFFAIRS_TEST":
         return <CurrentAffairsTest />;
+      case "BPSC_HISTORY":
+        return <BpscHistoryTest />;
       case "BPSC_SCIENCE_TEST":
         return <BpscScienceTest />;
       // case "APFC_NOTES":
       //   return <APFC_NOTES />;
       case "APFC_PYQ":
         return <APFC_PYQ />;
-      case "BPSC_CURRENT_AFFAIRS":
-        return <BpscCurrentAffairs />;
+      // case "BPSC_CURRENT_AFFAIRS":
+      //   return <BpscCurrentAffairs />;
       case "MAP":
         return <Map />;
       case "IMPORTANT_POINTS":
@@ -167,7 +170,7 @@ const Index = () => {
         >
           APFC PYQ
         </div> */}
-        <div
+        {/* <div
           style={{
             ...navStyle,
             backgroundColor:
@@ -178,7 +181,7 @@ const Index = () => {
           onClick={() => setSelectedMenu("BPSC_CURRENT_AFFAIRS")}
         >
           BPSC Current Affairs
-        </div>
+        </div> */}
         <div
           style={{
             ...navStyle,
@@ -242,6 +245,16 @@ const Index = () => {
           onClick={() => setSelectedMenu("CURRENT_AFFAIRS_TEST")}
         >
           Current Affairs Test
+        </div>
+        <div
+          style={{
+            ...navStyle,
+            backgroundColor:
+              selectedMenu === "BPSC_HISTORY" ? "lightSkyBlue" : "darkOrange",
+          }}
+          onClick={() => setSelectedMenu("BPSC_HISTORY")}
+        >
+          BPSC History
         </div>
         <div
           style={{

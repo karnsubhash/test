@@ -10,25 +10,25 @@
  * Option (E) "Question not attempted" is added by the test UI.
  */
 
-const AR = [
+export const AR = [
   "Both (A) and (R) are true, and (R) is the correct explanation of (A)",
   "Both (A) and (R) are true, but (R) is not the correct explanation of (A)",
   "(A) is true, but (R) is false",
   "(A) is false, but (R) is true",
 ];
-const TWO = ["1 only", "2 only", "Both 1 and 2", "Neither 1 nor 2"];
-const S3A = ["1 only", "1 and 2 only", "2 and 3 only", "1, 2 and 3"];
-const S3B = ["1 and 2 only", "2 and 3 only", "1 and 3 only", "1, 2 and 3"];
-const S3C = ["1 only", "1 and 3 only", "2 and 3 only", "1, 2 and 3"];
-const HM3 = ["Only one", "Only two", "All three", "None"];
-const HM4 = ["Only one", "Only two", "Only three", "All four"];
+export const TWO = ["1 only", "2 only", "Both 1 and 2", "Neither 1 nor 2"];
+export const S3A = ["1 only", "1 and 2 only", "2 and 3 only", "1, 2 and 3"];
+export const S3B = ["1 and 2 only", "2 and 3 only", "1 and 3 only", "1, 2 and 3"];
+export const S3C = ["1 only", "1 and 3 only", "2 and 3 only", "1, 2 and 3"];
+export const HM3 = ["Only one", "Only two", "All three", "None"];
+export const HM4 = ["Only one", "Only two", "Only three", "All four"];
 
-const arQ = (a, r) =>
+export const arQ = (a, r) =>
   `Assertion (A) : ${a}\nReason (R) : ${r}\n\nIn the context of the above two statements, which one of the following is correct?`;
-const stQ = (intro, items, tail = "Which of the statements given above is/are correct?") =>
+export const stQ = (intro, items, tail = "Which of the statements given above is/are correct?") =>
   `${intro}\n${items.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n${tail}`;
-const HOWMANY = "How many of the statements given above are correct?";
-const matchQ = (intro, pairs) =>
+export const HOWMANY = "How many of the statements given above are correct?";
+export const matchQ = (intro, pairs) =>
   `${intro}\nList-I:\n${pairs.map(([l], i) => `   ${"abcd"[i]}. ${l}`).join("\n")}\nList-II:\n${pairs
     .map(([, r], i) => `   ${i + 1}. ${r}`)
     .join("\n")}`;
