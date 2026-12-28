@@ -5,6 +5,7 @@ import ImportantPoints from "./ImportantPoints";
 import Map from "./Map";
 import BpscTest from "./BPSC_TEST";
 import CurrentAffairsTest from "./CURRENT_AFFAIRS_TEST";
+import BpscScienceTest from "./BPSC_SCIENCE_TEST";
 import APFC_PYQ from "./APFC_PYQ";
 // import APFC_NOTES from "./APFC_NOTES";
 import APFC_ENGLISH from "./APFC_ENGLISH/intex";
@@ -54,6 +55,8 @@ const Index = () => {
         return <BpscTest />;
       case "CURRENT_AFFAIRS_TEST":
         return <CurrentAffairsTest />;
+      case "BPSC_SCIENCE_TEST":
+        return <BpscScienceTest />;
       // case "APFC_NOTES":
       //   return <APFC_NOTES />;
       case "APFC_PYQ":
@@ -239,6 +242,18 @@ const Index = () => {
           onClick={() => setSelectedMenu("CURRENT_AFFAIRS_TEST")}
         >
           Current Affairs Test
+        </div>
+        <div
+          style={{
+            ...navStyle,
+            backgroundColor:
+              selectedMenu === "BPSC_SCIENCE_TEST"
+                ? "lightSkyBlue"
+                : "darkOrange",
+          }}
+          onClick={() => setSelectedMenu("BPSC_SCIENCE_TEST")}
+        >
+          BPSC Science
         </div>
         </div>
         </div>

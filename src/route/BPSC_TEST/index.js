@@ -7,7 +7,9 @@ import BPSC_MOCK from "./testData";
  * the one in testData.js; the default export is the "BPSC Test" tab.
  *
  * Marking (as printed on the booklet):
- *   correct +1 · wrong −1/3 · (E) 0 · left blank −1/3
+ *   correct +1 · wrong −1/3 · "not attempted" 0 · left blank −1/3
+ * "Question not attempted" is the letter after the last real option: (E) for
+ * four-option papers, (F) when a paper has a real option (E). See skipOf().
  *
  * Storage (localStorage), kept separately for each test id — see storageKeys():
  *   history  { attemptsStarted, records: [ { attemptNo, startedAt, submittedAt,
@@ -23,7 +25,9 @@ import BPSC_MOCK from "./testData";
  * correction to the answer key in testData.js re-grades old attempts too.
  */
 
-const LETTERS = ["A", "B", "C", "D"];
+const LETTERS = ["A", "B", "C", "D", "E", "F"];
+/** Letter of the "Question not attempted" choice for a question. */
+const skipOf = (q) => LETTERS[q.options.length];
 const storageKeys = (id) => ({
   HISTORY_KEY: `bpsc-test-${id}-history-v1`,
   CURRENT_KEY: `bpsc-test-${id}-current-v1`,
@@ -101,7 +105,7 @@ const multiline = (text) =>
 /** Number shown on screen; differs from the stored `id` when a test is shuffled. */
 const numOf = (q) => q.no ?? q.id;
 
-const outcome = (q, a) => (!a ? "blank" : a === "E" ? "e" : a === q.ans ? "ok" : "bad");
+const outcome = (q, a) => (!a ? "blank" : a === skipOf(q) ? "e" : a === q.ans ? "ok" : "bad");
 
 /** Grades a stored record against the current answer key. */
 const grade = (TEST, rec) => {
@@ -172,6 +176,7 @@ export function MockTest({ test: TEST }) {
   }, [current]);
 
   const total = TEST.questions.length;
+  const skip = skipOf(TEST.questions[0]);
   const durationMs = TEST.durationMin * 60 * 1000;
 
   useEffect(() => {
@@ -281,7 +286,7 @@ export function MockTest({ test: TEST }) {
     const submit = () => {
       const blanks = total - answeredCount;
       const msg = blanks
-        ? `${blanks} question(s) are blank — each blank costs 1/3 mark (mark E to avoid this). Submit attempt #${current.attemptNo}?`
+        ? `${blanks} question(s) are blank — each blank costs 1/3 mark (mark ${skip} to avoid this). Submit attempt #${current.attemptNo}?`
         : `Submit attempt #${current.attemptNo}?`;
       if (window.confirm(msg)) finishAttempt(false);
     };
@@ -291,13 +296,13 @@ export function MockTest({ test: TEST }) {
       <>
             <div className="bt-legend">
               <span><i className="sw answered" /> Answered</span>
-              <span><i className="sw e" /> (E)</span>
+              <span><i className="sw e" /> ({skip})</span>
               <span><i className="sw" /> Blank</span>
             </div>
             <div className="bt-grid">
               {TEST.questions.map((x) => {
                 const a = current.answers[x.id];
-                const cls = !a ? "" : a === "E" ? " e" : " answered";
+                const cls = !a ? "" : a === skipOf(x) ? " e" : " answered";
                 return (
                   <button
                     key={x.id}
@@ -354,11 +359,11 @@ export function MockTest({ test: TEST }) {
             <p className="bt-qtext">{multiline(q.question)}</p>
             <div className="bt-opts">
               {[...q.options, "Question not attempted"].map((o, i) => {
-                const L = i < 4 ? LETTERS[i] : "E";
+                const L = LETTERS[i];
                 return (
                   <button
                     key={L}
-                    className={`bt-opt${chosen === L ? " selected" : ""}${L === "E" ? " e" : ""}`}
+                    className={`bt-opt${chosen === L ? " selected" : ""}${L === skipOf(q) ? " e" : ""}`}
                     onClick={() => choose(L)}
                   >
                     <span className="bt-opt-key">({L})</span>
@@ -457,7 +462,7 @@ export function MockTest({ test: TEST }) {
         <p className="bt-sub">{TEST.subtitle}</p>
         <ul className="bt-rules">
           <li>Time: <b>{TEST.durationMin % 60 ? `${TEST.durationMin} minutes` : `${TEST.durationMin / 60} hours`}</b>. The test submits itself when time runs out.</li>
-          <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>−⅓</b> · (E) "Question not attempted" <b>0</b>.</li>
+          <li>Correct <b>+1</b> · Wrong <b>−⅓</b> · Left blank <b>−⅓</b> · ({skip}) "Question not attempted" <b>0</b>.</li>
           <li>Every attempt is recorded and the attempt count can never be reset. Starting a test counts as an attempt even if you leave it without submitting. A single attempt can be deleted with the password.</li>
           <li className="bt-warn">
             The answer key is self-prepared, not official.{TEST.keyNote ? ` ${TEST.keyNote}` : ""} Questions tagged <b>verify</b> are mostly late-2026 current affairs and should be cross-checked.
@@ -487,7 +492,7 @@ export function MockTest({ test: TEST }) {
               <thead>
                 <tr>
                   <th>#</th><th>Date</th><th>Score</th><th>Correct</th><th>Wrong</th>
-                  <th>(E)</th><th>Blank</th><th>Accuracy</th><th>Time</th><th />
+                  <th>({skip})</th><th>Blank</th><th>Accuracy</th><th>Time</th><th />
                 </tr>
               </thead>
               <tbody>
@@ -498,7 +503,7 @@ export function MockTest({ test: TEST }) {
                     <td className="bt-c-score" data-label="Score"><b>{res.score.toFixed(2)}</b></td>
                     <td className="ok" data-label="Correct">{res.correct}</td>
                     <td className="bad" data-label="Wrong">{res.wrong}</td>
-                    <td data-label="(E)">{res.e}</td>
+                    <td data-label={`(${skip})`}>{res.e}</td>
                     <td data-label="Blank">{res.blank}</td>
                     <td data-label="Accuracy">{res.accuracy.toFixed(0)}%</td>
                     <td data-label="Time">{fmtDur(res.duration)}</td>
@@ -594,6 +599,7 @@ function DeleteModal({ onCancel, onConfirm }) {
 
 function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
   const { rec, res } = graded[idx];
+  const skip = skipOf(TEST.questions[0]);
   const prev = idx > 0 ? graded[idx - 1] : null;
   const [filter, setFilter] = useState("all");
   const [subject, setSubject] = useState("all");
@@ -681,7 +687,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
           <Stat label="Score" value={`${res.score.toFixed(2)} / ${TEST.questions.length}`} />
           <Stat label="Correct (+1 each)" value={res.correct} tone="ok" />
           <Stat label="Wrong (−⅓ each)" value={res.wrong} tone="bad" />
-          <Stat label="Marked (E)" value={res.e} />
+          <Stat label={`Marked (${skip})`} value={res.e} />
           <Stat label="Blank (−⅓ each)" value={res.blank} tone={res.blank ? "bad" : undefined} />
           <Stat label="Accuracy" value={`${res.accuracy.toFixed(1)}%`} />
           <Stat label="Marks lost to penalty" value={res.penalty.toFixed(2)} tone="bad" />
@@ -707,14 +713,14 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
       <div className="bt-card">
         <h3 className="bt-h3">Subject-wise marks (weakest first)</h3>
         <p className="bt-muted bt-note">
-          Marks per subject use the paper's rule: +1 correct, −⅓ wrong, −⅓ blank, 0 for (E). Click a subject to see its questions.
+          Marks per subject use the paper's rule: +1 correct, −⅓ wrong, −⅓ blank, 0 for ({skip}). Click a subject to see its questions.
         </p>
         <div className="bt-table-scroll">
         <table className="bt-table bt-subject-table">
           <thead>
             <tr>
               <th className="left">Subject</th><th>Qs</th><th>Correct</th><th>Wrong</th>
-              <th>(E)</th><th>Blank</th><th>Accuracy</th><th>Penalty</th><th>Marks</th><th>%</th><th>Time</th>
+              <th>({skip})</th><th>Blank</th><th>Accuracy</th><th>Penalty</th><th>Marks</th><th>%</th><th>Time</th>
             </tr>
           </thead>
           <tbody>
@@ -786,7 +792,7 @@ function Analysis({ TEST, graded, idx, onBack, onNew, onDelete }) {
       {sel && (
         <div className="bt-card bt-subj-summary">
           <b>{subject}</b>: {sel.marks.toFixed(2)} / {sel.total} marks · <span className="ok">{sel.correct} correct</span> ·{" "}
-          <span className="bad">{sel.wrong} wrong</span> · {sel.e} marked (E) · {sel.blank} blank
+          <span className="bad">{sel.wrong} wrong</span> · {sel.e} marked ({skip}) · {sel.blank} blank
           {sel.time ? ` · ${fmtDur(sel.time)} spent` : ""}
         </div>
       )}
