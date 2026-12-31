@@ -3,15 +3,15 @@
  * Transcribed from "72nd BPSC prelims 100 expected biology questions.pdf" (29 Dec 2026),
  * including its answer key and explanations.
  *
- * (E) is a real answer choice in this paper, so each question has five options and
- * the test UI offers no "Question not attempted"; a blank costs nothing.
+ * The source paper had a real (E), "None of the above/More than one of the above". It
+ * is dropped here so that the test UI adds (E) "Question not attempted"; the ten
+ * questions keyed to it (5, 14, 26, 39, 49, 60, 62, 71, 88, 94) were reworded so that
+ * one of A to D is right.
  *
  * `verify` marks the questions whose answer rests on 2026 news.
  *
  * Row: [subject, question, options A–D, ans, explanation, verify?]
  */
-
-const E = "None of the above/More than one of the above";
 
 const RAW = [
   // 1
@@ -31,9 +31,9 @@ const RAW = [
     ["It is spread mainly by Aedes aegypti, which bites by day", "The virus has four serotypes", "DengiAll is an Indian vaccine candidate of Panacea Biotec and ICMR", "It is caused by a bacterium and is treated with penicillin"], "D",
     "Dengue is caused by a virus, so antibiotics do not work on it."],
   // 5
-  ["Health & Vaccines", "Which of the following vaccines has WHO recommended against malaria?",
-    ["RTS,S/AS01", "R21/Matrix-M", "TAK-003", "BCG"], "E",
-    "A (2021) and B (2023) are both correct; TAK-003 is for dengue."],
+  ["Health & Vaccines", "Which two vaccines has WHO recommended against malaria?",
+    ["TAK-003 and BCG", "RTS,S/AS01 and R21/Matrix-M", "RTS,S/AS01 and TAK-003", "R21/Matrix-M and BCG"], "B",
+    "RTS,S was recommended in 2021 and R21 in 2023; TAK-003 is for dengue."],
   // 6
   ["Health & Vaccines", "Match the vaccine with its developer or maker:\nList-I:\n   a. R21/Matrix-M\n   b. RTS,S (Mosquirix)\n   c. Qdenga\n   d. DengiAll\nList-II:\n   1. GSK\n   2. Panacea Biotec with ICMR\n   3. University of Oxford with Serum Institute of India\n   4. Takeda",
     ["a-3, b-1, c-4, d-2", "a-1, b-3, c-4, d-2", "a-3, b-1, c-2, d-4", "a-3, b-4, c-1, d-2"], "A",
@@ -67,9 +67,9 @@ const RAW = [
     ["Louis Pasteur; chickenpox material; world declared free of smallpox in 1980", "Edward Jenner; cowpox material; world declared free of polio in 1980", "Edward Jenner; horsepox material; world declared free of smallpox in 1947", "Edward Jenner; cowpox material; world declared free of smallpox in 1980"], "D",
     "Jenner used cowpox in 1796."],
   // 14
-  ["Health & Vaccines", "Louis Pasteur developed vaccines against",
-    ["rabies", "anthrax", "polio", "tuberculosis"], "E",
-    "A and B are both correct; Salk and Sabin worked on polio."],
+  ["Health & Vaccines", "Louis Pasteur developed vaccines against which two diseases?",
+    ["Rabies and polio", "Polio and tuberculosis", "Anthrax and tuberculosis", "Rabies and anthrax"], "D",
+    "Salk and Sabin worked on polio."],
   // 15
   ["Health & Vaccines", "Which set is correct for lymphatic filariasis (hathipaon) in India?",
     ["Wuchereria bancrofti; Culex mosquito; national elimination target 2027", "Wuchereria bancrofti; Anopheles mosquito; national elimination target 2025", "Leishmania donovani; sandfly; national elimination target 2027", "Brugia malayi; housefly; national elimination target 2047"], "A",
@@ -115,9 +115,9 @@ const RAW = [
     ["a vaccine against HIV given once in a lifetime", "a daily tablet for tuberculosis", "an antiviral medicine injected twice a year to prevent HIV infection", "a monoclonal antibody against dengue"], "C",
     "It is a medicine, not a vaccine.", true],
   // 26
-  ["Health & Vaccines", "HIV can spread through",
-    ["transfusion of infected blood", "an infected mother to her baby", "the bite of a mosquito", "shaking hands or sharing food"], "E",
-    "A and B are both correct."],
+  ["Health & Vaccines", "HIV can spread through which two of these routes?\n(i) Transfusion of infected blood\n(ii) The bite of a mosquito\n(iii) An infected mother to her baby\n(iv) Shaking hands or sharing food",
+    ["(i) and (ii)", "(ii) and (iv)", "(i) and (iii)", "(iii) and (iv)"], "C",
+    "HIV is not spread by mosquito bites or by everyday contact."],
   // 27
   ["Health & Vaccines", "The virus that causes mpox belongs to the same genus as the virus that caused",
     ["chickenpox", "measles", "rabies", "smallpox"], "D",
@@ -167,9 +167,9 @@ const RAW = [
     ["(i) and (ii) only", "(ii) and (iii) only", "(i) and (iii) only", "(i), (ii) and (iii)"], "D",
     "All three statements are correct."],
   // 39
-  ["Human Body", "Which of these blood vessels carries oxygen-poor blood in an adult?",
-    ["Pulmonary artery", "Vena cava", "Pulmonary vein", "Aorta"], "E",
-    "A and B are both correct; the pulmonary artery is the exception among arteries."],
+  ["Human Body", "Which two of these blood vessels carry oxygen-poor blood in an adult?",
+    ["Pulmonary artery and vena cava", "Pulmonary vein and aorta", "Pulmonary artery and aorta", "Pulmonary vein and vena cava"], "A",
+    "The pulmonary artery is the exception among arteries."],
   // 40
   ["Human Body", "The natural pacemaker of the human heart, and its location, are",
     ["the sinoatrial node, in the wall of the right atrium", "the sinoatrial node, in the wall of the left ventricle", "the atrioventricular valve, in the left atrium", "the bundle of His, in the aorta"], "A",
@@ -207,9 +207,9 @@ const RAW = [
     ["Kwashiorkor: mainly lack of protein, with swelling (oedema); marasmus: lack of protein and energy, with severe wasting", "Kwashiorkor: lack of vitamin D, with bent legs; marasmus: lack of iodine, with a swollen neck", "Kwashiorkor: severe wasting without swelling; marasmus: swelling of the feet and belly", "Both are caused only by lack of vitamin A"], "A",
     "Oedema is the key sign of kwashiorkor."],
   // 49
-  ["Human Body", "Which is/are true of roughage (dietary fibre)?",
-    ["It consists largely of cellulose", "It helps to prevent constipation", "It is the body’s main source of energy", "It is digested by pepsin in the stomach"], "E",
-    "A and B are both correct; humans cannot digest cellulose."],
+  ["Human Body", "Consider the following statements about roughage (dietary fibre):\n(i) It consists largely of cellulose.\n(ii) It is the body’s main source of energy.\n(iii) It helps to prevent constipation.\n(iv) It is digested by pepsin in the stomach.\nWhich are correct?",
+    ["(i) and (ii) only", "(i) and (iii) only", "(ii) and (iv) only", "(i), (iii) and (iv) only"], "B",
+    "Humans cannot digest cellulose, so it gives almost no energy."],
   // 50
   ["Human Body", "Match the mineral with its role:\nList-I:\n   a. Iron\n   b. Iodine\n   c. Calcium\n   d. Zinc\nList-II:\n   1. Making thyroxine\n   2. Bones and blood clotting\n   3. Working of many enzymes and wound healing\n   4. Making haemoglobin",
     ["a-1, b-4, c-2, d-3", "a-4, b-1, c-2, d-3", "a-4, b-1, c-3, d-2", "a-4, b-2, c-1, d-3"], "B",
@@ -251,17 +251,17 @@ const RAW = [
     ["uterus; ovary; oestrogen", "ovary; fallopian tube; progesterone", "fallopian tube; uterus; hCG", "uterus; fallopian tube; prolactin"], "C",
     "hCG is made by the developing placenta."],
   // 60
-  ["Human Body", "Which of the following is an antibiotic?",
-    ["Streptomycin", "Chloramphenicol", "Aspirin", "Paracetamol"], "E",
-    "A and B are both antibiotics; aspirin and paracetamol are painkillers."],
+  ["Human Body", "Which of the following pairs consists only of antibiotics?",
+    ["Aspirin and paracetamol", "Streptomycin and aspirin", "Chloramphenicol and paracetamol", "Streptomycin and chloramphenicol"], "D",
+    "Aspirin and paracetamol are painkillers."],
   // 61
   ["Plants", "Match the plant group with an example:\nList-I:\n   a. Algae\n   b. Bryophyta\n   c. Pteridophyta\n   d. Gymnosperms\nList-II:\n   1. Pinus\n   2. Funaria (moss)\n   3. Spirogyra\n   4. Dryopteris (fern)",
     ["a-2, b-3, c-4, d-1", "a-3, b-4, c-2, d-1", "a-3, b-2, c-4, d-1", "a-3, b-2, c-1, d-4"], "C",
     "Gymnosperms such as pine have naked seeds."],
   // 62
-  ["Plants", "Which feature(s) is/are typical of monocot plants?",
-    ["Parallel veins in the leaves", "A fibrous root system", "Seeds with two cotyledons", "Vascular bundles arranged in a ring in the stem"], "E",
-    "A and B are both correct; C and D are dicot features."],
+  ["Plants", "Which two features are typical of monocot plants?",
+    ["Parallel leaf veins and seeds with two cotyledons", "Fibrous roots and vascular bundles arranged in a ring in the stem", "Parallel leaf veins and a fibrous root system", "Seeds with two cotyledons and vascular bundles arranged in a ring in the stem"], "C",
+    "Two cotyledons and ringed vascular bundles are dicot features."],
   // 63
   ["Plants", "Growth in the length and in the girth of a stem is mainly due to, in order,",
     ["apical meristem and lateral meristem (cambium)", "lateral meristem (cambium) and apical meristem", "xylem and phloem", "epidermis and pith"], "A",
@@ -295,9 +295,9 @@ const RAW = [
     ["haploid and diploid", "triploid and diploid", "diploid and triploid", "diploid and haploid"], "C",
     "One male gamete joins two polar nuclei to give 3n."],
   // 71
-  ["Plants", "Which of the following is/are needed for most seeds to germinate?",
-    ["Water", "Oxygen", "Soil", "Chemical fertiliser"], "E",
-    "A and B are both correct; seeds can sprout on wet cotton."],
+  ["Plants", "Which two of the following are needed for most seeds to germinate?",
+    ["Water and oxygen", "Water and soil", "Oxygen and chemical fertiliser", "Soil and chemical fertiliser"], "A",
+    "Seeds can sprout on wet cotton, without soil or fertiliser."],
   // 72
   ["Plants", "Match the plant disease with the type of organism that causes it:\nList-I:\n   a. Late blight of potato\n   b. Rust of wheat\n   c. Citrus canker\n   d. Tobacco mosaic\nList-II:\n   1. Bacterium\n   2. Virus\n   3. True fungus\n   4. Water mould (oomycete)",
     ["a-3, b-4, c-1, d-2", "a-4, b-3, c-2, d-1", "a-4, b-1, c-3, d-2", "a-4, b-3, c-1, d-2"], "D",
@@ -363,9 +363,9 @@ const RAW = [
     ["a defence system of plants against fungi; Nobel Prize in Medicine, 2018", "a human enzyme that joins RNA; Nobel Prize in Chemistry, 2020", "a defence system of bacteria against viruses; Nobel Prize in Chemistry, 2020", "a virus that attacks bacteria; Nobel Prize in Physics, 2020"], "C",
     "The prize went to Emmanuelle Charpentier and Jennifer Doudna."],
   // 88
-  ["Cells & Genetics", "Which genome-edited rice variety/varieties did India announce in May 2025?",
-    ["DRR Dhan 100 (Kamala)", "Pusa DST Rice 1", "Golden Rice", "IR8"], "E",
-    "A and B are both correct; Golden Rice is genetically modified, not one of these."],
+  ["Cells & Genetics", "Which two genome-edited rice varieties did India announce in May 2025?",
+    ["Golden Rice and IR8", "DRR Dhan 100 (Kamala) and Pusa DST Rice 1", "DRR Dhan 100 (Kamala) and Golden Rice", "Pusa DST Rice 1 and IR8"], "B",
+    "Golden Rice is genetically modified, not one of these."],
   // 89
   ["Cells & Genetics", "Which option about genetically modified crops is correct?",
     ["Bt cotton: gene from a virus, for extra protein; Golden Rice: extra iron", "Bt cotton: gene from a fungus, against drought; Golden Rice: insect resistance", "Bt cotton: gene from Rhizobium, to fix nitrogen; Golden Rice: extra vitamin C", "Bt cotton: gene from Bacillus thuringiensis, against bollworms; Golden Rice: extra beta-carotene"], "D",
@@ -387,9 +387,9 @@ const RAW = [
     ["a-4, b-3, c-1, d-2", "a-3, b-4, c-2, d-1", "a-3, b-1, c-4, d-2", "a-3, b-4, c-1, d-2"], "D",
     "Vermiculture is the rearing of worms."],
   // 94
-  ["Microbes & Environment", "Which of the following is a mammal?",
-    ["Bat", "Gangetic dolphin", "Penguin", "Shark"], "E",
-    "A and B are both mammals; a penguin is a bird and a shark is a fish."],
+  ["Microbes & Environment", "Which of the following pairs consists only of mammals?",
+    ["Penguin and bat", "Shark and Gangetic dolphin", "Bat and Gangetic dolphin", "Penguin and shark"], "C",
+    "A penguin is a bird and a shark is a fish."],
   // 95
   ["Microbes & Environment", "Match the animal with its phylum:\nList-I:\n   a. Earthworm\n   b. Cockroach\n   c. Starfish\n   d. Octopus\nList-II:\n   1. Mollusca\n   2. Annelida\n   3. Echinodermata\n   4. Arthropoda",
     ["a-2, b-4, c-3, d-1", "a-4, b-2, c-3, d-1", "a-2, b-4, c-1, d-3", "a-2, b-3, c-4, d-1"], "A",
@@ -425,7 +425,7 @@ export const TEST = {
     id: i + 1,
     subject,
     question,
-    options: [...options, E],
+    options,
     ans,
     explanation,
     verify: !!verify,
